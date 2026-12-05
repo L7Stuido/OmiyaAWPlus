@@ -1,8 +1,8 @@
-# SS43 时装工坊列车扩展
+# OmiyaAWPlus
 
 在 Blockbench 里做好车壳和门动画，就可以把整辆车导入 Minecraft，在站台上点门开关，或从驾驶室接线控制。项目基于 Armourer's Workshop，面向 Minecraft 1.21.1、NeoForge 和 SS43 的 Sable 物理车。整合版 JAR 包含时装工坊、OmiyaDoors 和 Omiya Train Lighting。
 
-**当前发行版为 0.3.30。** 已有 SS43 环境的玩家可以直接下载与实测客户端一致的安装件。[下载 JAR 与查看发行说明](https://github.com/L7Stuido/ss43-workshop/releases/tag/v0.3.30)
+**当前发行版为 0.3.30。** 已有 SS43 环境的玩家可以直接下载与实测客户端一致的安装件。[下载 JAR 与查看发行说明](https://github.com/L7Stuido/OmiyaAWPlus/releases/tag/v0.3.30)
 
 ## 安装与导入
 
