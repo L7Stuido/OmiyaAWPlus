@@ -1,0 +1,1 @@
+{"required":true,"minVersion":"0.8","package":"jp.omiyalab.trainlighting.mixin","compatibilityLevel":"JAVA_21","mixins":["DoorCableBlock","DoorCableGraph","DoorCableSinkRef","DoorBlueprintRecovery"],"client":["DoorCableClient"],"injectors":{"defaultRequire":1}}

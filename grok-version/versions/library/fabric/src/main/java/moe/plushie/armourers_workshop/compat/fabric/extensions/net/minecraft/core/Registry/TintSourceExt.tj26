@@ -1,0 +1,37 @@
+package moe.plushie.armourers_workshop.compat.fabric.extensions.net.minecraft.core.Registry;
+
+import com.mojang.serialization.MapCodec;
+import moe.plushie.armourers_workshop.api.annotation.Available;
+import moe.plushie.armourers_workshop.core.client.block.tintsource.BlockTintSourceType;
+import moe.plushie.armourers_workshop.core.client.item.tintsource.ItemTintSourceType;
+import moe.plushie.armourers_workshop.core.utils.Reflect;
+import moe.plushie.armourers_workshop.core.utils.TypedProvider;
+import net.minecraft.client.color.item.ItemTintSource;
+import net.minecraft.client.color.item.ItemTintSources;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.ExtraCodecs;
+
+import manifold.ext.rt.api.Extension;
+import manifold.ext.rt.api.ThisClass;
+
+@Available("[26, )")
+@Extension
+public class TintSourceExt {
+
+    // TODO: NO IMPL 26.1 - @SAGESSE
+    private static final ExtraCodecs.LateBoundIdMapper<Identifier, MapCodec<? extends ItemTintSource>> ITEM_TINT_SOURCES = itemTintSources();
+
+    public static TypedProvider<ItemTintSourceType<?>> createItemTintSourceRegistryFA(@ThisClass Class<?> clazz) {
+        return TypedProvider.passthrough((registryName, value) -> {
+            ITEM_TINT_SOURCES.put(registryName.get(), moe.plushie.armourers_workshop.compat.client.item.tintsource.AbstractItemTintSource.getCodec(value));
+        });
+    }
+
+    public static TypedProvider<BlockTintSourceType<?>> createBlockTintSourceRegistryFA(@ThisClass Class<?> clazz) {
+        return TypedProvider.passthrough();
+    }
+
+    private static ExtraCodecs.LateBoundIdMapper<Identifier, MapCodec<? extends ItemTintSource>> itemTintSources() {
+        return Reflect.of(ItemTintSources.class).get("ID_MAPPER");
+    }
+}

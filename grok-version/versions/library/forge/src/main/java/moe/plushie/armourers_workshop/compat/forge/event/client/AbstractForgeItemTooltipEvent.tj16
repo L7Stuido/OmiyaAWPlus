@@ -1,0 +1,48 @@
+package moe.plushie.armourers_workshop.compat.forge.event.client;
+
+import com.apple.library.coregraphics.CGRect;
+import moe.plushie.armourers_workshop.api.annotation.Available;
+import moe.plushie.armourers_workshop.api.common.ITooltipContext;
+import moe.plushie.armourers_workshop.api.registry.IEventHandler;
+import moe.plushie.armourers_workshop.compat.client.event.AbstractRenderItemTooltipEvent;
+import moe.plushie.armourers_workshop.compat.core.item.AbstractTooltipContext;
+import moe.plushie.armourers_workshop.compat.forge.AbstractForgeClientEventsImpl;
+import moe.plushie.armourers_workshop.init.event.client.ItemTooltipEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
+
+import java.util.List;
+
+@Available("[16, 18)")
+public class AbstractForgeItemTooltipEvent {
+
+    private static CGRect screenLayout = CGRect.ZERO;
+
+    public static IEventHandler<ItemTooltipEvent.Gather> gatherFactory() {
+        return AbstractForgeClientEventsImpl.ITEM_TOOLTIP_GATHER.map(event -> new ItemTooltipEvent.Gather() {
+            @Override
+            public ItemStack itemStack() {
+                return event.getItemStack();
+            }
+
+            @Override
+            public List<Component> tooltips() {
+                return event.getToolTip();
+            }
+
+            @Override
+            public ITooltipContext context() {
+                return AbstractTooltipContext.wrap(null, null, event.getFlags());
+            }
+        });
+    }
+
+    public static IEventHandler<ItemTooltipEvent.Render> renderFactory() {
+        // we need to collect position information before rendering.
+        AbstractForgeClientEventsImpl.ITEM_TOOLTIP_RENDER_PRE.listen(event -> {
+            screenLayout = new CGRect(event.getX(), event.getY(), event.getScreenWidth(), event.getScreenHeight());
+        });
+        //
+        return AbstractForgeClientEventsImpl.ITEM_TOOLTIP_RENDER_POST.map(event -> AbstractRenderItemTooltipEvent.create(event.getStack(), event.getX(), event.getY(), event.getWidth(), event.getHeight(), screenLayout.width(), screenLayout.height(), screenLayout.x(), screenLayout.y(), 0, event.getMatrixStack(), null));
+    }
+}

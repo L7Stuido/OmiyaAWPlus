@@ -1,0 +1,100 @@
+package moe.plushie.armourers_workshop.builder.client.gui.armourer.panel;
+
+import com.apple.library.coregraphics.CGRect;
+import com.apple.library.foundation.NSString;
+import com.apple.library.uikit.UICheckBox;
+import com.apple.library.uikit.UIControl;
+import com.apple.library.uikit.UILabel;
+import com.apple.library.uikit.UISliderBox;
+import com.apple.library.uikit.UIView;
+import moe.plushie.armourers_workshop.core.skin.property.SkinProperties;
+import moe.plushie.armourers_workshop.core.skin.property.SkinProperty;
+import net.minecraft.client.gui.components.AbstractWidget;
+
+import java.util.ArrayList;
+import java.util.function.Consumer;
+
+public class ArmourerBaseSkinPanel extends UIView {
+
+    protected final SkinProperties skinProperties;
+    protected final ArrayList<AbstractWidget> widgets = new ArrayList<>();
+    protected float cursorX = 0;
+    protected float cursorY = 0;
+    protected Consumer<SkinProperties> applier;
+
+    public ArmourerBaseSkinPanel(SkinProperties skinProperties) {
+        super(CGRect.ZERO);
+        this.skinProperties = skinProperties;
+    }
+
+    public void init() {
+        widgets.clear();
+        cursorX = 10;
+        cursorY = 20;
+    }
+
+    public void apply() {
+        if (applier != null) {
+            applier.accept(skinProperties);
+        }
+    }
+
+    public Consumer<SkinProperties> getApplier() {
+        return applier;
+    }
+
+    public void setApplier(Consumer<SkinProperties> applier) {
+        this.applier = applier;
+    }
+
+    protected UISliderBox addSliderBox(int x, int y, int width, int height, double minValue, double maxValue, String suffix, SkinProperty<Double> property) {
+        var slider = new UISliderBox(new CGRect(cursorX + x, cursorY + y, width, height));
+        slider.setFormatter(value -> {
+            var formattedValue = String.format("%.0f%s", value, suffix);
+            return new NSString(formattedValue);
+        });
+        slider.setMaxValue(maxValue);
+        slider.setMinValue(minValue);
+        slider.setValue(skinProperties.get(property));
+        slider.addTarget(this, UIControl.Event.EDITING_DID_END, (self, box) -> {
+            double value = ((UISliderBox) box).value();
+            skinProperties.put(property, value);
+            apply();
+        });
+        addSubview(slider);
+        cursorY += 2;
+        return slider;
+    }
+
+    protected UICheckBox addCheckBox(int x, int y, SkinProperty<Boolean> property) {
+        var oldValue = skinProperties.get(property);
+        var checkBox = new UICheckBox(new CGRect(cursorX + x, cursorY + y, 156 - x, 9));
+        checkBox.setTitle(getDisplayText(property.key()));
+        checkBox.setSelected(oldValue);
+        checkBox.addTarget(this, UIControl.Event.VALUE_CHANGED, (self, box) -> {
+            boolean value = box.isSelected();
+            self.skinProperties.put(property, value);
+            apply();
+        });
+        addSubview(checkBox);
+        cursorY += 4;
+        return checkBox;
+    }
+
+    protected UILabel addLabel(int x, int y, NSString message) {
+        var label = new UILabel(new CGRect(cursorX + x, cursorY + y, 156 - x, 9));
+        label.setText(message);
+        addSubview(label);
+        return label;
+    }
+
+    @Override
+    public void addSubview(UIView view) {
+        super.addSubview(view);
+        cursorY += view.bounds().height() + 2;
+    }
+
+    protected NSString getDisplayText(String key, Object... objects) {
+        return NSString.localizedString("armourer.skinSettings." + key, objects);
+    }
+}

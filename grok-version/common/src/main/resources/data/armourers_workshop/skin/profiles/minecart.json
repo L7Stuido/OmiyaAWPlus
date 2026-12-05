@@ -1,0 +1,9 @@
+{
+  "locked": true,
+  "slots": {
+    "any": 1
+  },
+  "entities": [
+    "minecraft:minecart"
+  ]
+}

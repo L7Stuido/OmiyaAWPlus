@@ -1,0 +1,28 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "RGB",
+    "#X#",
+    "###"
+  ],
+  "key": {
+    "R": {
+      "tag": "c:dyes/red"
+    },
+    "G": {
+      "tag": "c:dyes/green"
+    },
+    "B": {
+      "tag": "c:dyes/blue"
+    },
+    "X": {
+      "tag": "armourers_workshop:skin_cubes"
+    },
+    "#": {
+      "tag": "c:stones"
+    }
+  },
+  "result": {
+    "id": "armourers_workshop:colour-mixer"
+  }
+}

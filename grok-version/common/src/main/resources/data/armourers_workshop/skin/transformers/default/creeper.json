@@ -1,0 +1,15 @@
+{
+  "type": "armourers_workshop:armature",
+  "parent": "armourers_workshop:default/humanoid",
+  "joint": {
+    "Head": "head"
+  },
+  "override": {
+    "overrideModelHead": [
+      "head"
+    ]
+  },
+  "model": [
+    "minecraft:model/creeper"
+  ]
+}

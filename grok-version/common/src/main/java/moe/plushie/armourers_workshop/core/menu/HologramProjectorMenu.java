@@ -1,0 +1,68 @@
+package moe.plushie.armourers_workshop.core.menu;
+
+import moe.plushie.armourers_workshop.api.common.IGlobalPos;
+import moe.plushie.armourers_workshop.api.common.IMenuType;
+import moe.plushie.armourers_workshop.compat.core.menu.AbstractContainerSlot;
+import moe.plushie.armourers_workshop.core.blockentity.HologramProjectorBlockEntity;
+import net.minecraft.world.Container;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.level.block.Block;
+
+public class HologramProjectorMenu extends BlockEntityContainerMenu<HologramProjectorBlockEntity> {
+
+    private final Inventory playerInventory;
+    private final Container inventory;
+    private int group;
+
+    public HologramProjectorMenu(IMenuType<?> menuType, Block block, int containerId, Inventory playerInventory, IGlobalPos worldPos) {
+        super(menuType, block, containerId, worldPos);
+        this.playerInventory = playerInventory;
+        this.inventory = blockEntity.getInventory();
+        this.reload(0, 0, 240, 240);
+    }
+
+    public void reload(int inventoryX, int inventoryY, int width, int height) {
+        slots.clear();
+        addPlayerSlots(playerInventory, inventoryX + 8, inventoryY + 16, visibleSlotBuilder(this::shouldRenderInventory));
+        if (inventory != null) {
+            addSkinSlots(inventory, 1, width, height);
+        }
+    }
+
+    public int group() {
+        return group;
+    }
+
+    public void setGroup(int group) {
+        this.group = group;
+    }
+
+    public boolean shouldRenderInventory() {
+        return group() == 1;
+    }
+
+    protected void addSkinSlots(Container inventory, int group, int width, int height) {
+        var size = inventory.getContainerSize();
+        var slotsX = (width - 176) / 2 + 80;
+        var slotsY = 16;
+        for (var i = 0; i < size; ++i) {
+            var tx = slotsX + i * 19;
+            addSlot(new GroupSlot(inventory, group, i, tx, slotsY));
+        }
+    }
+
+    public final class GroupSlot extends AbstractContainerSlot {
+
+        private final int group;
+
+        public GroupSlot(Container inventory, int group, int index, int x, int y) {
+            super(inventory, index, x, y);
+            this.group = group;
+        }
+
+        @Override
+        protected boolean abi$isActive() {
+            return group() == group;
+        }
+    }
+}

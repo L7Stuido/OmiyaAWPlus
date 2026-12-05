@@ -1,0 +1,10 @@
+{
+  "locked": true,
+  "slots": {
+    "any": 1
+  },
+  "entities": [
+    "minecraft:boat",
+    "minecraft:chest_boat"
+  ]
+}

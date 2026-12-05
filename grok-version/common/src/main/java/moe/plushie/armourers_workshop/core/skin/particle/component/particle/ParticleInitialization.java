@@ -1,0 +1,46 @@
+package moe.plushie.armourers_workshop.core.skin.particle.component.particle;
+
+import moe.plushie.armourers_workshop.core.skin.particle.SkinParticleComponent;
+import moe.plushie.armourers_workshop.core.skin.particle.SkinParticleCompiler;
+import moe.plushie.armourers_workshop.core.skin.serializer.io.IInputStream;
+import moe.plushie.armourers_workshop.core.skin.serializer.io.IOutputStream;
+import moe.plushie.armourers_workshop.core.utils.OpenPrimitive;
+
+import java.io.IOException;
+
+/**
+ * Starts the particle with a specified render expression.
+ */
+public class ParticleInitialization implements SkinParticleComponent {
+
+    private final OpenPrimitive update;
+    private final OpenPrimitive render;
+
+    public ParticleInitialization(OpenPrimitive update, OpenPrimitive render) {
+        this.update = update;
+        this.render = render;
+    }
+
+    public ParticleInitialization(IInputStream stream) throws IOException {
+        this.update = stream.readPrimitiveObject();
+        this.render = stream.readPrimitiveObject();
+    }
+
+    @Override
+    public void writeToStream(IOutputStream stream) throws IOException {
+        stream.writePrimitiveObject(update);
+        stream.writePrimitiveObject(render);
+    }
+
+    @Override
+    public void compile(SkinParticleCompiler compiler) {
+        var update = compiler.compile(this.update, 0.0);
+        var render = compiler.compile(this.render, 0.0);
+        compiler.instance().tick((emitter, particle, context) -> {
+            update.evaluate(context);
+        });
+        compiler.instance().render((emitter, particle, context) -> {
+            render.evaluate(context);
+        });
+    }
+}

@@ -1,0 +1,8 @@
+{
+  "variants": {
+    "facing=north": { "model": "omiyaaw:block/workshop" },
+    "facing=east":  { "model": "omiyaaw:block/workshop", "y": 90 },
+    "facing=south": { "model": "omiyaaw:block/workshop", "y": 180 },
+    "facing=west":  { "model": "omiyaaw:block/workshop", "y": 270 }
+  }
+}

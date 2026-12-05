@@ -1,0 +1,38 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "All Rights Reserved"
+
+[[mods]]
+modId = "omiyaaw"
+version = "0.1.3"
+displayName = "OmiyaAW++"
+authors = "Omiya Laboratory"
+description = '''Import Blockbench Generic .bbmodel skins at the workshop, save them at the bench into a placeable block, and persist the gzip payload in vanilla block-entity NBT for Sable Photomancy. Coexists with Armourer's Workshop.'''
+
+[[dependencies.omiyaaw]]
+modId = "neoforge"
+type = "required"
+versionRange = "[21.1.219,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.omiyaaw]]
+modId = "minecraft"
+type = "required"
+versionRange = "[1.21.1]"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.omiyaaw]]
+modId = "armourers_workshop"
+type = "optional"
+versionRange = "*"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.omiyaaw]]
+modId = "sable_schematic_api"
+type = "optional"
+versionRange = "[1.0.0,)"
+ordering = "AFTER"
+side = "BOTH"

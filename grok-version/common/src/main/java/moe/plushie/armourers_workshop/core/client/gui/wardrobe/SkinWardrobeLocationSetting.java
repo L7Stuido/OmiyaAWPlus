@@ -1,0 +1,74 @@
+package moe.plushie.armourers_workshop.core.client.gui.wardrobe;
+
+import com.apple.library.coregraphics.CGRect;
+import com.apple.library.foundation.NSString;
+import com.apple.library.uikit.UIButton;
+import com.apple.library.uikit.UIControl;
+import com.apple.library.uikit.UILabel;
+import moe.plushie.armourers_workshop.core.capability.SkinWardrobe;
+import moe.plushie.armourers_workshop.core.entity.MannequinEntity;
+import moe.plushie.armourers_workshop.core.math.OpenVector3f;
+import moe.plushie.armourers_workshop.core.network.UpdateWardrobePacket;
+import moe.plushie.armourers_workshop.init.ModTextures;
+import moe.plushie.armourers_workshop.init.platform.NetworkManager;
+import net.minecraft.world.entity.Entity;
+
+public class SkinWardrobeLocationSetting extends SkinWardrobeBaseSetting {
+
+    private final float[] steps = {1.0f, 1.0f / 8.0f, 1.0f / 16.0f};
+    private final SkinWardrobe wardrobe;
+    private final Entity entity;
+
+    public SkinWardrobeLocationSetting(SkinWardrobe wardrobe, Entity entity) {
+        super("wardrobe.man_offsets");
+        this.wardrobe = wardrobe;
+        this.entity = entity;
+        this.setup();
+    }
+
+    private void setup() {
+        setupLabel(146, 29, "X");
+        setupLabel(146, 49, "Y");
+        setupLabel(146, 69, "Z");
+        int x = 83;
+        int y = 25;
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) {
+                setupButton(x + i * 20, y + j * 20, 208, 80, j, -steps[i], "button.sub." + -(i - 3));
+            }
+        }
+
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) {
+                setupButton(x + 77 + i * 20, y + j * 20, 208, 96, j, steps[3 - i - 1], "button.add." + (i + 1));
+            }
+        }
+    }
+
+    private void setupLabel(int x, int y, String text) {
+        var label = new UILabel(new CGRect(x, y, 10, 9));
+        label.setText(new NSString(text));
+        addSubview(label);
+    }
+
+    private void setupButton(int x, int y, int u, int v, int axis, float step, String key) {
+        var button = new UIButton(new CGRect(x, y, 16, 16));
+        button.setBackgroundImage(ModTextures.defaultButtonImage(u, v), UIControl.State.ALL);
+        button.setTooltip(getDisplayText(key));
+        button.addTarget(this, UIControl.Event.MOUSE_LEFT_DOWN, (self, e) -> {
+            self.updateValue(axis, step);
+        });
+        addSubview(button);
+    }
+
+    private void updateValue(int axis, float step) {
+        if (!(entity instanceof MannequinEntity mannequinEntity)) {
+            return;
+        }
+        var pos = mannequinEntity.getPosition();
+        float[] values = {pos.x(), pos.y(), pos.z()};
+        values[axis] += step;
+        pos = new OpenVector3f(values[0], values[1], values[2]);
+        NetworkManager.sendToServer(UpdateWardrobePacket.Field.MANNEQUIN_POSITION.buildPacket(wardrobe, pos));
+    }
+}

@@ -1,0 +1,49 @@
+package moe.plushie.armourers_workshop.compat.fabric.extensions.net.minecraft.client.renderer.GameRenderer;
+
+import moe.plushie.armourers_workshop.api.annotation.Available;
+import moe.plushie.armourers_workshop.api.core.IRegistryHolder;
+import moe.plushie.armourers_workshop.compat.client.block.tintsource.AbstractBlockTintSource;
+import moe.plushie.armourers_workshop.compat.client.item.tintsource.AbstractItemTintSource;
+import moe.plushie.armourers_workshop.core.utils.Collections;
+import net.fabricmc.fabric.api.client.rendering.v1.BlockColorRegistry;
+import net.minecraft.client.color.block.BlockTintSource;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Property;
+
+import java.util.Set;
+
+import manifold.ext.rt.api.Extension;
+import manifold.ext.rt.api.ThisClass;
+
+@Available("[26, )")
+@Extension
+public class TintSourceExt {
+
+    public static void registerItemTintSourceFA(@ThisClass Class<?> clazz, IRegistryHolder<? extends Item> item, AbstractItemTintSource source) {
+        // the vanilla will be automatically registered by assets/<mod id>/items/<item id>.json
+    }
+
+    public static void registerBlockTintSourceFA(@ThisClass Class<?> clazz, IRegistryHolder<? extends Block> block, AbstractBlockTintSource source) {
+        // the vanilla will call tint source directly by the corresponding tint index, so we must expand it.
+        BlockColorRegistry.register(Collections.compactMap(source.tintSources(), target -> new BlockTintSource() {
+            @Override
+            public int color(BlockState blockState) {
+                return target.calculate(blockState, null, null);
+            }
+
+            @Override
+            public int colorInWorld(BlockState blockState, BlockAndTintGetter level, BlockPos blockPos) {
+                return target.calculate(blockState, level, blockPos);
+            }
+
+            @Override
+            public Set<Property<?>> relevantProperties() {
+                return Set.of();
+            }
+        }), block.get());
+    }
+}

@@ -1,0 +1,16 @@
+{
+  "locked": false,
+  "slots": {
+    "any": 10
+  },
+  "transformers": [
+    "armourers_workshop:default/fallback"
+  ],
+  "entities": [
+    "minecraft:pig",
+    "minecraft:wolf",
+    "minecraft:guardian",
+    "minecraft:phantom",
+    "minecraft:shulker"
+  ]
+}

@@ -1,0 +1,12 @@
+tasks.named('compileWorkshopPatch', JavaCompile) {
+    source(fileTree('../grok-version/common/src/main/java') {
+        include '**/library/data/LibraryEntryColor.java', '**/library/data/SkinLibrary.java', '**/library/data/SkinLibraryLoader.java'
+        include '**/library/data/SkinLibraryManager.java', '**/library/menu/SkinLibraryMenu.java'
+        include '**/library/network/UpdateLibraryFilePacket.java', '**/gui/skinlibrary/SkinLibraryWindow.java', '**/gui/widget/SkinFileList.java'
+        include '**/gui/skinlibrary/EntryColorDialog.java'
+        include '**/omiya/transfer/*.java'
+        include '**/advancedbuilder/panel/BuilderTransferRow.java'
+        include '**/core/skin/SkinLoader.java'
+        include '**/builder/network/AdvancedImportPacket.java', '**/core/network/RequestSkinPacket.java', '**/init/platform/NetworkManager.java'
+    })
+}

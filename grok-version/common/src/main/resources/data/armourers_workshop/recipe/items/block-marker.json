@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "  D",
+    " C ",
+    "D  "
+  ],
+  "key": {
+    "D": {
+      "tag": "c:dyes/black"
+    },
+    "C": {
+      "tag": "armourers_workshop:skin_cubes"
+    }
+  },
+  "result": {
+    "id": "armourers_workshop:block-marker"
+  }
+}

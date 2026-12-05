@@ -1,0 +1,21 @@
+{
+  "block.omiyaaw.workshop": "OmiyaAW++ 建造台",
+  "block.omiyaaw.bench": "OmiyaAW++ 工作台",
+  "block.omiyaaw.placed_model": "OmiyaAW++ 放置模型",
+  "gui.omiyaaw.workshop": "OmiyaAW++ 建造台",
+  "gui.omiyaaw.import": "导入 .bbmodel",
+  "gui.omiyaaw.save": "保存到建造台",
+  "gui.omiyaaw.close": "关闭",
+  "gui.omiyaaw.no_model": "尚未导入模型",
+  "gui.omiyaaw.import_ok": "已导入 %s",
+  "gui.omiyaaw.import_failed": "导入失败：%s",
+  "gui.omiyaaw.offset": "位移 XYZ（方块）",
+  "gui.omiyaaw.rotation": "旋转 XYZ（度）",
+  "gui.omiyaaw.scale": "缩放 XYZ",
+  "message.omiyaaw.unavailable": "建造台不可用",
+  "message.omiyaaw.invalid_model": "模型无效",
+  "message.omiyaaw.empty_document": "请先在建造台导入模型",
+  "message.omiyaaw.no_workshop": "附近没有已导入模型的建造台",
+  "message.omiyaaw.imported": "已导入 %s",
+  "message.omiyaaw.saved": "已保存 %s"
+}

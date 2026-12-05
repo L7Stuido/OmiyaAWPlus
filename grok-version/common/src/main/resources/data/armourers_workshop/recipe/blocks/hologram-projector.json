@@ -1,0 +1,25 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "#=#",
+    "#X#",
+    "#H#"
+  ],
+  "key": {
+    "X": {
+      "item": "minecraft:beacon"
+    },
+    "H": {
+      "tag": "c:storage_blocks/iron"
+    },
+    "=": {
+      "tag": "armourers_workshop:skin_cubes"
+    },
+    "#": {
+      "tag": "c:ingots/iron"
+    }
+  },
+  "result": {
+    "id": "armourers_workshop:hologram-projector"
+  }
+}

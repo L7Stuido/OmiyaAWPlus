@@ -1,0 +1,1 @@
+{"required":true,"minVersion":"0.8","package":"jp.omiyalab.trainlighting.mixin","compatibilityLevel":"JAVA_21","client":["IrisLightUniforms","BodyDrawUniform","IrisBufferLayers","IrisCabinSamplers","IrisLightingDefines","IrisLightCompilation","OpticalChunkChanges","OpticalSpriteUpload","OpticalCreateChanges"],"injectors":{"defaultRequire":1}}

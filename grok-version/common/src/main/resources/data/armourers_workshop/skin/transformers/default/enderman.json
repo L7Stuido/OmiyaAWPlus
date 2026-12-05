@@ -1,0 +1,7 @@
+{
+  "type": "armourers_workshop:armature",
+  "parent": "armourers_workshop:default/humanoid",
+  "model": [
+    "minecraft:model/enderman"
+  ]
+}

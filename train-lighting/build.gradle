@@ -1,0 +1,75 @@
+plugins {
+    id "com.crystaelix.loom" version "1.13-SNAPSHOT"
+}
+group = "jp.omiyalab"
+version = "0.3.30"
+base.archivesName = "omiya-train-lighting"
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+loom { silentMojangMappingsLicense() }
+repositories { mavenCentral(); maven { url = "https://maven.parchmentmc.net/" } }
+def mods = file(providers.gradleProperty("instanceMods").getOrElse("C:/Minecraft/.minecraft/versions/1.21.1SS43/mods"))
+def sable = fileTree(mods) { include 'sable-neoforge-*.jar' }.singleFile
+def companion = tasks.register('extractCompanion', Copy) {
+    from(zipTree(sable)) { include 'META-INF/jarjar/sable-companion-common-*.jar'; eachFile { path = name } }
+    from(zipTree(fileTree(mods) { include 'create-1.21.1-*.jar' }.singleFile)) {
+        include 'META-INF/jarjar/flywheel-neoforge-*.jar'; eachFile { path = name }
+    }
+    into layout.buildDirectory.dir('compile-libs')
+}
+dependencies {
+    compileOnly project(path: ':doors', configuration: 'namedElements')
+    compileOnly fileTree(mods) { include '*copycats-*.jar' }
+    compileOnly fileTree(mods) { include 'drivebysable-*.jar' }
+    minecraft "com.mojang:minecraft:1.21.1"
+    mappings loom.layered { officialMojangMappings(); parchment "org.parchmentmc.data:parchment-1.21.1:2024.11.17@zip" }
+    neoForge "net.neoforged:neoforge:21.1.234"
+    compileOnly fileTree(mods) { include 'armourersworkshop-*.jar', '*iris-neoforge*.jar', 'dashpanels-*.jar', 'ShanhaiiOmiyaDashpanels-*.jar', 'sable-neoforge-*.jar', 'sable-photomancy-*.jar', 'create-1.21.1-*.jar' }
+    compileOnly fileTree(layout.buildDirectory.dir('compile-libs')) { include '*.jar' }
+}
+tasks.named('compileJava') { dependsOn companion; options.compilerArgs.add('-proc:none') }
+
+
+def workshopBase = providers.gradleProperty('workshopJar').map { file(it) }.orElse(
+        file('../grok-version/deliverables/astrabeta11/mods/armourersworkshop-forge-1.21.1-3.4.0-astrabeta11.jar'))
+def workshopPatch = tasks.register('compileWorkshopPatch', JavaCompile) {
+    dependsOn companion
+    source(fileTree('../grok-version/common/src/main/java') {
+        include '**/client/bake/BakedGeometryFace.java', '**/client/texture/SmartTexture.java', '**/client/texture/TextureAlphaMask.java'
+        include '**/importer/blockbench/BlockBenchExporter.java', '**/importer/blockbench/BlockBenchPackReader.java'
+        include '**/core/skin/door/**'
+    })
+    classpath = files(workshopBase) + sourceSets.main.compileClasspath
+    destinationDirectory = layout.buildDirectory.dir('classes/workshop-patch')
+    options.release = 21
+    options.encoding = 'UTF-8'
+    options.compilerArgs.add('-proc:none')
+}
+def patchedWorkshop = tasks.register('patchedWorkshop', Zip) {
+    from(workshopPatch.flatMap { it.destinationDirectory })
+    from({ zipTree(workshopBase.get()) })
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    archiveFileName = 'armourersworkshop-astrabeta11-patched.jar'
+    destinationDirectory = layout.buildDirectory.dir('workshop')
+}
+def patchedBase = patchedWorkshop.flatMap { it.archiveFile }
+apply from: 'workshop-door-assets.gradle'
+apply from: 'workshop-door-editor.gradle'
+tasks.named('compileJava', JavaCompile) {
+    dependsOn workshopPatch
+    classpath = files(workshopPatch.flatMap { it.destinationDirectory }) + classpath
+}
+tasks.register('assembleWorkshop', Exec) {
+    description = 'Build the installable workshop distribution with lighting and Doors.'
+    group = 'build'
+    dependsOn 'build', ':doors:build'
+    def doorJar = project(':doors').tasks.named('remapJar').flatMap { it.archiveFile }
+    def lightingJar = tasks.named('remapJar').flatMap { it.archiveFile }
+    def target = layout.buildDirectory.file("distribution/armourersworkshop-1.21.1-astra11-doors-lighting-${project.version}.jar")
+    inputs.files(patchedBase, doorJar, lightingJar, file('assemble.py'))
+    outputs.file(target)
+    doFirst {
+        commandLine 'python', file('assemble.py'), patchedBase.get().asFile, doorJar.get().asFile, lightingJar.get().asFile, target.get().asFile
+    }
+}

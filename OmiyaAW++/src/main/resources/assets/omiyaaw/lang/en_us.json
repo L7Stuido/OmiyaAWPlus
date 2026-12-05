@@ -1,0 +1,21 @@
+{
+  "block.omiyaaw.workshop": "OmiyaAW++ Workshop",
+  "block.omiyaaw.bench": "OmiyaAW++ Bench",
+  "block.omiyaaw.placed_model": "OmiyaAW++ Placed Model",
+  "gui.omiyaaw.workshop": "OmiyaAW++ Workshop",
+  "gui.omiyaaw.import": "Import .bbmodel",
+  "gui.omiyaaw.save": "Save to workshop",
+  "gui.omiyaaw.close": "Close",
+  "gui.omiyaaw.no_model": "No model imported",
+  "gui.omiyaaw.import_ok": "Imported %s",
+  "gui.omiyaaw.import_failed": "Import failed: %s",
+  "gui.omiyaaw.offset": "Offset XYZ (blocks)",
+  "gui.omiyaaw.rotation": "Rotation XYZ (deg)",
+  "gui.omiyaaw.scale": "Scale XYZ",
+  "message.omiyaaw.unavailable": "Workshop unavailable",
+  "message.omiyaaw.invalid_model": "Invalid model",
+  "message.omiyaaw.empty_document": "Import a model at the workshop first",
+  "message.omiyaaw.no_workshop": "No workshop with a model nearby",
+  "message.omiyaaw.imported": "Imported %s",
+  "message.omiyaaw.saved": "Saved %s"
+}

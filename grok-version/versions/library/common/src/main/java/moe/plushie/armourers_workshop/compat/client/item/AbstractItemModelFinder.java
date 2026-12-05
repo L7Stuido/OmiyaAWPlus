@@ -1,0 +1,51 @@
+package moe.plushie.armourers_workshop.compat.client.item;
+
+import moe.plushie.armourers_workshop.api.annotation.Available;
+import moe.plushie.armourers_workshop.compat.client.item.model.AbstractItemModel;
+import moe.plushie.armourers_workshop.core.client.other.DiscoveerableSkinManager;
+import moe.plushie.armourers_workshop.core.data.DataPackType;
+import moe.plushie.armourers_workshop.core.utils.Objects;
+import moe.plushie.armourers_workshop.core.utils.OpenResourceKey;
+import moe.plushie.armourers_workshop.init.platform.DataPackManager;
+import net.minecraft.client.renderer.block.model.BlockModel;
+import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.HashSet;
+
+@Available("[16, 26)")
+public class AbstractItemModelFinder {
+
+    private static final ResourceLocation MARKER_ID = OpenResourceKey.withDefaultNamespace("skin/generated").get();
+    private static final ResourceLocation ITEM_ID = OpenResourceKey.withDefaultNamespace("item/generated").get();
+
+    private static final HashSet<BlockModel> MARK_MODELS = new HashSet<>();
+
+    @Nullable
+    public static ResourceLocation resolve(BlockModel model, @Nullable ResourceLocation parent) {
+        // we need convert `skin/generated` to `item/generated`.
+        if (Objects.equals(parent, MARKER_ID)) {
+            MARK_MODELS.add(model);
+            return ITEM_ID;
+        }
+        return parent;
+    }
+
+    /// Find a new item model
+    public static void accept(BlockModel unbakedModel, BakedModel bakedModel) {
+        var name = unbakedModel.name;
+        for (var model : MARK_MODELS) {
+            if (Objects.equals(model.name, name)) {
+                var modelId = OpenResourceKey.parse(name);
+                var itemModel = AbstractItemModel.wrap(bakedModel);
+                DiscoveerableSkinManager.getInstance().put(itemModel, modelId);
+                break;
+            }
+        }
+    }
+
+    static {
+        DataPackManager.addReloadListener(DataPackType.CLIENT_RESOURCES, (it) -> MARK_MODELS.clear());
+    }
+}

@@ -1,0 +1,7 @@
+{
+  "module_config.value.omiya_external_light": "外光照",
+  "module_config.value.omiya_light_brightness": "灯光亮度",
+  "module_config.value.omiya_light_brightness.hint": "同时调节灯光强度和照射距离",
+  "module_config.value.omiya_beam_angle": "照射角度",
+  "module_config.value.omiya_beam_angle.hint": "从灯面中心轴量到光束边缘"
+}

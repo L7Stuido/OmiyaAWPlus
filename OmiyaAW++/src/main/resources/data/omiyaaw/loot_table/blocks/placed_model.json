@@ -1,0 +1,8 @@
+{
+  "type": "minecraft:block",
+  "pools": [{
+    "rolls": 1,
+    "entries": [{ "type": "minecraft:item", "name": "omiyaaw:placed_model" }],
+    "conditions": [{ "condition": "minecraft:survives_explosion" }]
+  }]
+}

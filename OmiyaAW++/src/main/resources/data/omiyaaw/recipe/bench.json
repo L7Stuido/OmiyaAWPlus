@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "P": { "tag": "minecraft:planks" },
+    "S": { "item": "minecraft:smithing_table" }
+  },
+  "pattern": ["PPP", "PSP", "PPP"],
+  "result": { "count": 1, "id": "omiyaaw:bench" }
+}

@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "key": {
+    "I": { "item": "minecraft:iron_ingot" },
+    "R": { "item": "minecraft:redstone" }
+  },
+  "pattern": [
+    "II",
+    "IR",
+    "II"
+  ],
+  "result": {
+    "count": 1,
+    "id": "omiyadoors:configurable_door"
+  }
+}

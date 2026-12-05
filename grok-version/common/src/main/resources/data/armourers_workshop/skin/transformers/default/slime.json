@@ -1,0 +1,18 @@
+{
+  "type": "armourers_workshop:armature",
+  "parent": "armourers_workshop:default/humanoid",
+  "joint": {
+    "Head": {
+      "translate": [ 0, 24, 0 ]
+    }
+  },
+  "override": {
+    "overrideModelHead": "*"
+  },
+  "plugin": [
+    "armourers_workshop:plugin/hidden_any_layer"
+  ],
+  "model": [
+    "minecraft:model/slime"
+  ]
+}

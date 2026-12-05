@@ -1,0 +1,10 @@
+{
+  "type": "armourers_workshop:armature",
+  "parent": "armourers_workshop:default/humanoid",
+  "plugin": [
+    "armourers_workshop:plugin/hidden_villager_layer"
+  ],
+  "model": [
+    "minecraft:model/zombie_villager"
+  ]
+}

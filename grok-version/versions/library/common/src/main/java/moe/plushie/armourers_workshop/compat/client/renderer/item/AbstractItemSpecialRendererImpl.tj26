@@ -1,0 +1,87 @@
+package moe.plushie.armourers_workshop.compat.client.renderer.item;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.serialization.MapCodec;
+import moe.plushie.armourers_workshop.api.annotation.Available;
+import moe.plushie.armourers_workshop.api.annotation.Dist;
+import moe.plushie.armourers_workshop.api.annotation.OnlyIn;
+import moe.plushie.armourers_workshop.compat.client.renderer.graphics.AbstractGraphicsRenderer;
+import moe.plushie.armourers_workshop.core.client.special.SpecialModelRenderer;
+import moe.plushie.armourers_workshop.core.client.special.SpecialModelRendererType;
+import moe.plushie.armourers_workshop.core.utils.Objects;
+import moe.plushie.armourers_workshop.core.utils.OpenItemDisplayContext;
+import net.minecraft.client.model.geom.EntityModelSet;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Vector3fc;
+
+import java.util.function.Consumer;
+
+@Available("[26, )")
+@OnlyIn(Dist.CLIENT)
+public abstract class AbstractItemSpecialRendererImpl {
+
+    public static MapCodec<? extends net.minecraft.client.renderer.special.SpecialModelRenderer.Unbaked<?>> getCodec(SpecialModelRendererType<?> type) {
+        return Wrapper.wrap(type.codec().mapCodec());
+    }
+
+    public abstract SpecialModelRenderer<?> renderer();
+
+    public net.minecraft.client.renderer.special.SpecialModelRenderer<?> bake(EntityModelSet modelSet) {
+        return new Wrapper<>(renderer());
+    }
+
+    private static class Wrapper<T> implements net.minecraft.client.renderer.special.SpecialModelRenderer<T> {
+
+        private final SpecialModelRenderer<T> source;
+
+        private Wrapper(SpecialModelRenderer<T> source) {
+            this.source = source;
+        }
+
+        public static <T extends SpecialModelRenderer<?>> MapCodec<Unbaked<T>> wrap(MapCodec<T> codec) {
+            return codec.xmap(it -> new Unbaked<>(it, codec), it -> it.source);
+        }
+
+        @Override
+        public void submit(@Nullable T object, PoseStack poseStack, SubmitNodeCollector submitNodeCollector, int lightCoords, int overlayCoords, boolean hasFoil, int outlineColor) {
+            source.render(object, OpenItemDisplayContext.NONE, lightCoords, overlayCoords, AbstractGraphicsRenderer.wrap(poseStack, submitNodeCollector));
+        }
+
+        @Override
+        public void getExtents(Consumer<Vector3fc> output) {
+        }
+
+        @Nullable
+        @Override
+        public T extractArgument(ItemStack itemStack) {
+            return source.extractArgument(itemStack);
+        }
+
+        public static class Unbaked<T extends SpecialModelRenderer<?>> implements net.minecraft.client.renderer.special.SpecialModelRenderer.Unbaked<Object> {
+
+            private final T source;
+            private final MapCodec<T> codec;
+
+            private Unbaked(T source, MapCodec<T> codec) {
+                this.source = source;
+                this.codec = codec;
+            }
+
+            @Nullable
+            @Override
+            public net.minecraft.client.renderer.special.SpecialModelRenderer<Object> bake(BakingContext bakingContext) {
+                if (source instanceof SpecialModelRenderer<?> renderer) {
+                    return new Wrapper<>(Objects.unsafeCast(renderer));
+                }
+                return null;
+            }
+
+            @Override
+            public MapCodec<? extends net.minecraft.client.renderer.special.SpecialModelRenderer.Unbaked<Object>> type() {
+                return wrap(codec);
+            }
+        }
+    }
+}

@@ -1,0 +1,79 @@
+package com.apple.library.uikit;
+
+import com.apple.library.coregraphics.CGRect;
+import com.apple.library.foundation.NSIndexPath;
+import com.apple.library.impl.HighlightedDisplayable;
+
+@SuppressWarnings("unused")
+public class UITableViewCell extends UIView implements HighlightedDisplayable {
+
+    private NSIndexPath indexPath;
+
+    private boolean isSelected = false;
+    private boolean isHighlighted = false;
+
+    public UITableViewCell(CGRect frame) {
+        super(frame);
+    }
+
+    @Override
+    public void mouseDown(UIEvent event) {
+        super.mouseDown(event);
+        var tableView = _tableView();
+        if (tableView != null) {
+            tableView.selectRow(indexPath, true);
+        }
+    }
+
+    @Override
+    public void mouseEntered(UIEvent event) {
+        var tableView = _tableView();
+        if (tableView != null && !isHighlighted) {
+            tableView._highlightRow(indexPath);
+        }
+    }
+
+    @Override
+    public void mouseExited(UIEvent event) {
+        var tableView = _tableView();
+        if (tableView != null && isHighlighted) {
+            tableView._unhighlightRow(indexPath);
+        }
+    }
+
+    public boolean isSelected() {
+        return isSelected;
+    }
+
+    public void setSelected(boolean selected) {
+        this.isSelected = selected;
+    }
+
+    public boolean isHighlighted() {
+        return this.isHighlighted;
+    }
+
+    public void setHighlighted(boolean highlighted) {
+        this.isHighlighted = highlighted;
+    }
+
+
+    protected NSIndexPath _indexPath() {
+        return indexPath;
+    }
+
+    protected void _setIndexPath(NSIndexPath indexPath) {
+        this.indexPath = indexPath;
+    }
+
+    protected UITableView _tableView() {
+        if (indexPath == null) {
+            return null;
+        }
+        var view = superview();
+        if (view instanceof UITableView tableView) {
+            return tableView;
+        }
+        return null;
+    }
+}

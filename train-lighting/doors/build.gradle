@@ -1,0 +1,116 @@
+plugins {
+    id "com.crystaelix.loom" version "1.13-SNAPSHOT"
+    id "idea"
+    id "eclipse"
+}
+
+group = "jp.omiyalab.omiyadoors"
+version = mod_version
+
+base {
+    archivesName = "omiyadoors-${minecraft_version}"
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
+    withSourcesJar()
+}
+
+loom {
+    silentMojangMappingsLicense()
+    runs {
+        client {}
+        server { server() }
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven { url = "https://maven.parchmentmc.net/" }
+    maven { url = "https://maven.createmod.net/" }
+    maven { url = "https://maven.ithundxr.dev/snapshots" }
+    exclusiveContent {
+        forRepository { maven { url = "https://api.modrinth.com/maven" } }
+        filter { includeGroup "maven.modrinth" }
+    }
+    exclusiveContent {
+        forRepository { maven { url = "https://maven.ryanhcode.dev/releases" } }
+        filter { includeGroup "dev.ryanhcode.sable-companion" }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    mappings loom.layered {
+        officialMojangMappings()
+        parchment "org.parchmentmc.data:parchment-${minecraft_version}:2024.11.17@zip"
+    }
+    neoForge "net.neoforged:neoforge:${neoforge_version}"
+    compileOnly("com.simibubi.create:create-${minecraft_version}:${create_version}:slim") { transitive = false }
+    compileOnly("net.createmod.ponder:ponder-neoforge:${ponder_version}+mc${minecraft_version}") { transitive = false }
+
+    // Sable 2.0.6, its embedded companion API, and Iris 1.8.14-beta.1 (NeoForge).
+    compileOnly("maven.modrinth:sable:fg9dTRz9") { transitive = false }
+    compileOnly("maven.modrinth:iris:KduFYu4t") { transitive = false }
+    def sableCompanion = "dev.ryanhcode.sable-companion:sable-companion-common-${minecraft_version}:1.6.0"
+    compileOnly(sableCompanion) { transitive = false }
+    testImplementation(sableCompanion) { transitive = false }
+
+    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.11.4"
+    testRuntimeOnly "org.junit.platform:junit-platform-console:1.11.4"
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = "UTF-8"
+}
+
+tasks.named("test", Test) {
+    useJUnitPlatform()
+    // Crystaelix Loom replaces Gradle's default test classpath with the
+    // Minecraft runtime classpath. Add the compiled test output explicitly so
+    // headless animation tests are discoverable in the remapped environment.
+    classpath = sourceSets.test.output + sourceSets.main.output + configurations.testRuntimeClasspath
+    // Loom's launch classloader uses this allow-list and otherwise hides the
+    // test output even though Gradle's Test.classpath contains it.
+    doFirst {
+        def testClasses = sourceSets.test.output.classesDirs.asPath
+        def testResources = sourceSets.test.output.resourcesDir?.absolutePath
+        def mainClasses = sourceSets.main.output.classesDirs.asPath
+        def mainResources = sourceSets.main.output.resourcesDir?.absolutePath
+        def groups = [testClasses, testResources, mainClasses, mainResources]
+            .findAll { it != null && !it.isBlank() }
+            .join(File.pathSeparator)
+        systemProperty("fabric.classPathGroups", groups)
+    }
+}
+
+// Loom rewrites Test workers onto the Minecraft classloader. Run the
+// headless animation tests through the JUnit console launcher instead.
+tasks.register("unitTest", JavaExec) {
+    description = "Runs OmiyaDoors headless animation tests"
+    group = "verification"
+    classpath = sourceSets.test.output + sourceSets.main.output + configurations.testRuntimeClasspath
+    mainClass = "org.junit.platform.console.ConsoleLauncher"
+    dependsOn(tasks.named("testClasses"))
+    args "execute", "--scan-class-path=${sourceSets.test.output.classesDirs.asPath}",
+        "--fail-if-no-tests", "--disable-banner", "--details=summary"
+}
+
+tasks.named("test", Test) {
+    dependsOn("unitTest")
+    enabled = false
+}
+
+tasks.named("jar", Jar) {
+    archiveClassifier = "dev"
+    manifest.attributes([
+        "Implementation-Title": "Omiya Doors",
+        "Implementation-Version": project.version
+    ])
+}
+
+tasks.named("remapJar", net.fabricmc.loom.task.RemapJarTask) {
+    archiveClassifier = ""
+    destinationDirectory = layout.buildDirectory.dir("libs")
+}

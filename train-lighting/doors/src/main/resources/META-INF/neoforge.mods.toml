@@ -1,0 +1,50 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "All Rights Reserved"
+
+[[mixins]]
+config = "omiyadoors.sable.mixins.json"
+requiredMods = ["sable"]
+
+[[mods]]
+modId = "omiyadoors"
+version = "0.4.8"
+displayName = "Omiya Doors"
+authors = "Omiya Laboratory"
+description = '''Configurable animated multipart doors: import Blockbench Generic .bbmodel meshes, parented slide/swing/multi-hinge animation, Bezier easing, right-click or redstone, live GUI preview, XYZ gizmos, Sable Photomancy blueprint persistence, and optional Create train/contraption doors.'''
+
+[[dependencies.omiyadoors]]
+modId = "neoforge"
+type = "required"
+versionRange = "[21.1.219,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.omiyadoors]]
+modId = "minecraft"
+type = "required"
+versionRange = "[1.21.1]"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.omiyadoors]]
+modId = "sable"
+type = "optional"
+versionRange = "[2.0.0,3.0.0)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.omiyadoors]]
+modId = "sable_schematic_api"
+type = "optional"
+versionRange = "[1.0.0,)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.omiyadoors]]
+modId = "create"
+type = "optional"
+versionRange = "[6.0.0,7.0.0)"
+ordering = "AFTER"
+side = "BOTH"
+

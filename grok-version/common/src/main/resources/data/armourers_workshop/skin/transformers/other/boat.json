@@ -1,0 +1,30 @@
+{
+  "type": "armourers_workshop:armature",
+  "target": "armourers_workshop:boat",
+  "joint": {
+    "Paddle_L": {
+      "target": "left_paddle"
+    },
+    "Paddle_R": {
+      "target": "right_paddle"
+    }
+  },
+  "override": {
+    "hasPart.boat.leftPaddle": "left_paddle",
+    "hasPart.boat.rightPaddle": "right_paddle",
+    "hasPart.boat.base": [
+      "bottom",
+      "left",
+      "right",
+      "front",
+      "back"
+    ]
+  },
+  "plugin": [
+    "armourers_workshop:plugin/fix_boat_model"
+  ],
+  "entity": [
+    "minecraft:boat",
+    "minecraft:chest_boat"
+  ]
+}
