@@ -29,10 +29,15 @@ abstract class IrisLightUniforms {
         uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "omiyaWorldLightCount", LocalLights::worldLightCount);
         uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "omiyaGridEnabled", LocalLights::gridEnabled);
         uniforms.uniform3f(UniformUpdateFrequency.PER_FRAME, "omiyaTableOffset", LocalLights::tableOffset);
+        uniforms.uniform3f(UniformUpdateFrequency.PER_FRAME, "omiyaFieldCamera", LocalLights::fieldCamera);
         uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "omiyaBodyTableBase", LocalLights::bodyTableBase);
         uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "omiyaLightOwnerBase", LocalLights::lightOwnerBase);
         uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "omiyaCabinCount", LocalLights::cabinCount);
         uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "omiyaDoorCount", LocalLights::doorCount);
+        uniforms.uniformMatrix(UniformUpdateFrequency.PER_FRAME, "omiyaChangedDoorLights", LocalLights::changedDoorLights);
+        uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "omiyaSunDoorCount", LocalLights::sunDoorCount);
+        uniforms.uniform3f(UniformUpdateFrequency.PER_FRAME, "omiyaSunDoorMin", LocalLights::sunDoorMin);
+        uniforms.uniform3f(UniformUpdateFrequency.PER_FRAME, "omiyaSunDoorMax", LocalLights::sunDoorMax);
         uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "omiyaExtraShellCount", LocalLights::extraShellCount);
         uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "omiyaGlassCount", LocalLights::glassCount);
         uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "omiyaShellLodAvailable", () -> 1);

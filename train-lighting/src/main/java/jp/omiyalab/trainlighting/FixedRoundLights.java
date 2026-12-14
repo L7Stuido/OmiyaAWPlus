@@ -33,7 +33,10 @@ final class FixedRoundLights implements AutoCloseable {
     private static final Result TRACE = new Result(CLEAR,2);
     private static final class Lamp {
         long seen;
-        final CachedMap base=new CachedMap(), combined=new CachedMap(), neighbours=new CachedMap();
+        final CachedMap base=new CachedMap(), neighbours=new CachedMap();
+        CachedMap combined=new CachedMap(), previous=new CachedMap();
+        FixedLampBake.Snapshot observed;
+        long observedSince;
     }
     private static final class CachedMap {
         long changed;
@@ -42,6 +45,7 @@ final class FixedRoundLights implements AutoCloseable {
         int slot=LIVE;
         boolean ready;
         boolean point;
+        float cone=-1,rangeScale=1;
     }
 
     int texture() { return atlas.texture(); }
@@ -106,6 +110,12 @@ final class FixedRoundLights implements AutoCloseable {
 
     Result resolve(Object module,Matrix4f lampToWorld,float radius,float lens,LocalLights.RectLens rectangle,
                    List<Cabin> cabins,boolean doorsEnabled,boolean previewRange,LocalLights.Transform owner,boolean independent) {
+        return resolve(module,lampToWorld,radius,lens,rectangle,cabins,doorsEnabled,previewRange,owner,independent,-1,1);
+    }
+
+    Result resolve(Object module,Matrix4f lampToWorld,float radius,float lens,LocalLights.RectLens rectangle,
+                   List<Cabin> cabins,boolean doorsEnabled,boolean previewRange,LocalLights.Transform owner,boolean independent,
+                   float cone,float rangeScale) {
         if (previewRange) {
             // Keep the saved map until the wrench applies its edited reach. The preview
             // traces the current paths, then one bake follows the confirmed setting.
@@ -114,6 +124,10 @@ final class FixedRoundLights implements AutoCloseable {
         }
         var scene=snapshot(lampToWorld,radius,lens,rectangle,cabins,doorsEnabled,independent ? owner : null);
         var lamp=lamps.computeIfAbsent(module, key -> new Lamp());
+        if(lamp.base.cone!=cone || lamp.base.rangeScale!=rangeScale) {
+            release(lamp);
+            for (var map:List.of(lamp.base,lamp.combined,lamp.previous,lamp.neighbours)) { map.cone=cone; map.rangeScale=rangeScale; }
+        }
         lamp.seen=frame;
         if (owner!=null && owner!=LocalLights.WORLD) {
             int hullMask=0;
@@ -151,14 +165,30 @@ final class FixedRoundLights implements AutoCloseable {
         boolean hasDoors=!scene.doors().isEmpty();
         var staticScene=hasDoors ? new FixedLampBake.Snapshot(scene.radius(),scene.lensRadius(),scene.rectangle(),scene.hulls(),List.of(),scene.glass()) : scene;
         setScene(lamp.base,staticScene);
-        if (hasDoors) setScene(lamp.combined,scene);
-        else if (lamp.combined.scene!=null) release(lamp.combined);
-
         // A door-only change keeps the completed hull/glass map and never queues another base bake.
         update(lamp.base);
         if (hasDoors && lamp.base.ready) {
-            update(lamp.combined);
-            if (lamp.combined.ready && lamp.combined.slot!=LIVE) return new Result(lamp.combined.slot,0);
+            if (!same(lamp.combined.scene,scene) && same(lamp.previous.scene,scene)) {
+                var swap=lamp.previous; lamp.previous=lamp.combined; lamp.combined=swap;
+            }
+            if (same(lamp.combined.scene,scene)) {
+                lamp.observed=null;
+                update(lamp.combined);
+                if (lamp.combined.ready && lamp.combined.slot!=LIVE) return new Result(lamp.combined.slot,0);
+            } else if (DoorOcclusion.INSTANCE.justSettled(scene.doors())) {
+                var swap=lamp.previous; lamp.previous=lamp.combined; lamp.combined=swap;
+                setScene(lamp.combined,scene);
+                update(lamp.combined,true);
+                lamp.observed=null;
+            } else if (!same(lamp.observed,scene)) {
+                lamp.observed=scene;
+                lamp.observedSince=frame;
+            } else if (frame-lamp.observedSince>=3) {
+                var swap=lamp.previous; lamp.previous=lamp.combined; lamp.combined=swap;
+                setScene(lamp.combined,scene);
+            }
+        } else {
+            lamp.observed=null;
         }
         if (lamp.base.ready && lamp.base.slot!=LIVE) return new Result(lamp.base.slot,hasDoors ? 1 : 0);
         return TRACE;
@@ -178,7 +208,10 @@ final class FixedRoundLights implements AutoCloseable {
     }
 
     private void update(CachedMap map) {
-        if (map.ready || frame==map.changed) return;
+        update(map,false);
+    }
+    private void update(CachedMap map,boolean justSettled) {
+        if (map.ready || frame==map.changed && !justSettled) return;
         if (map.work==null) {
             if (map.point && (frame-map.changed<4 || pointSubmitted==frame ||
                     map.slot<0 && !atlas.hasPointSpace() || workers!=null && workers.getQueue().size()>=4)) return;
@@ -193,7 +226,12 @@ final class FixedRoundLights implements AutoCloseable {
             }
             var immutable=map.scene;
             if (map.point) pointSubmitted=frame;
-            map.work=workers.submit(() -> FixedLampBake.bake(immutable));
+            float cone=map.cone,scale=map.rangeScale;
+            map.work=workers.submit(() -> {
+                int[] words=FixedLampBake.bake(immutable);
+                FixedSurfaceMap.bake(immutable,words,cone,scale);
+                return words;
+            });
             return;
         }
         if (!map.work.isDone()) return;
@@ -301,6 +339,8 @@ final class FixedRoundLights implements AutoCloseable {
     private void release(Lamp lamp) {
         release(lamp.base);
         release(lamp.combined);
+        release(lamp.previous);
+        lamp.observed=null;
         release(lamp.neighbours);
     }
 

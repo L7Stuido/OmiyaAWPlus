@@ -36,12 +36,14 @@ public final class DoorLightingScene {
     private static final Map<ConfigurableDoorBlockEntity, State> LOADED = new IdentityHashMap<>();
     private static final boolean SABLE = ModList.get().isLoaded("sable");
     private static long generation;
+    private static long renderFrame;
 
     private static final class State {
         Instance id;
         DoorDefinition definition;
         BlockState block;
         double progress;
+        long sampledFrame = -1;
         List<Mesh> meshes = List.of();
         List<Matrix4f> nodes = List.of();
         final Matrix4d root = new Matrix4d();
@@ -90,6 +92,7 @@ public final class DoorLightingScene {
 
     @SubscribeEvent
     public static void frame(RenderFrameEvent.Pre frame) {
+        renderFrame++;
         var backend = DoorLighting.backend();
         if (backend == null || !backend.enabled()) return;
         var level = Minecraft.getInstance().level;
@@ -126,6 +129,7 @@ public final class DoorLightingScene {
         var def = DoorPreviewState.definitionFor(door);
         var block = door.getBlockState();
         double progress = DoorPreviewState.progressFor(door, partial);
+        s.sampledFrame = renderFrame;
         boolean rebuild = s.id == null || !Objects.equals(s.id.body(), body);
         if (rebuild || s.definition != def || s.block != block || s.progress != progress) {
             List<Mesh> meshes = new ArrayList<>();
@@ -170,6 +174,7 @@ public final class DoorLightingScene {
         var state = LOADED.get(door);
         if (state != null
                 && state.id != null
+                && state.sampledFrame == renderFrame
                 && DoorLighting.backend().enabled()
                 && state.definition == DoorPreviewState.definitionFor(door)) return state.progress;
         return DoorPreviewState.progressFor(door, partialTick);

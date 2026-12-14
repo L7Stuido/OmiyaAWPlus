@@ -1,0 +1,6 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "armourers_workshop:seat", "required": false }
+  ]
+}

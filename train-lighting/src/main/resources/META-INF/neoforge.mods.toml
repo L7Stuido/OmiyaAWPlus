@@ -3,7 +3,7 @@ loaderVersion="[4,)"
 license="All Rights Reserved"
 [[mods]]
 modId="omiya_train_lighting"
-version="0.3.30"
+version="0.3.37"
 displayName="Omiya Train Lighting"
 description="Local lighting for Iris shader packs with the Omiya lighting pass."
 [[mixins]]
@@ -15,6 +15,9 @@ type="optional"
 versionRange="[1.8.14-beta.1,1.9)"
 side="CLIENT"
 
+[[mixins]]
+config="omiya_axiom.mixins.json"
+requiredMods=["armourers_workshop","axiom"]
 [[mixins]]
 config="omiya_shell.mixins.json"
 requiredMods=["armourers_workshop"]
@@ -47,3 +50,6 @@ requiredMods=["iris","armourers_workshop"]
 [[mixins]]
 config="omiya_vehicle_doors.mixins.json"
 requiredMods=["armourers_workshop","omiyadoors"]
+[[mixins]]
+config="omiya_vehicle_pose_sable.mixins.json"
+requiredMods=["armourers_workshop","omiyadoors","sable"]

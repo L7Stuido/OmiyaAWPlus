@@ -30,7 +30,7 @@ final class CabinAtlas implements AutoCloseable {
         if (slot>=count) return 0;
         if (legacyFields[slot]==uploaded[slot]) return legacyTextures[slot];
         int previous=glGetInteger(GL_TEXTURE_BINDING_3D);
-        try {
+        try (var unpack=new LightTextureUpload()) {
             if (legacyTextures[slot]==0) {
                 legacyTextures[slot]=glGenTextures();
                 glBindTexture(GL_TEXTURE_3D,legacyTextures[slot]);
@@ -47,8 +47,10 @@ final class CabinAtlas implements AutoCloseable {
         } finally { glBindTexture(GL_TEXTURE_3D,previous); }
     }
 
-    void update(List<Cabin> cabins) {
-        if (cabins.isEmpty() && count==0 && atlas!=0) return;
+    private boolean fieldSpace;
+
+    void update(List<Cabin> cabins,WorldLightField world) {
+        if (cabins.isEmpty() && count==0 && atlas!=0 && !world.active()) return;
         int old3D=glGetInteger(GL_TEXTURE_BINDING_3D), old2D=glGetInteger(GL_TEXTURE_BINDING_2D);
         try {
             if (atlas==0) {
@@ -69,10 +71,15 @@ final class CabinAtlas implements AutoCloseable {
                 glBindTexture(GL_TEXTURE_3D,atlas);
                 glBindTexture(GL_TEXTURE_2D,table);
             }
-            long capacity=(long)(max3D/X)*(max3D/Y)*(max3D/DEPTH);
+            boolean expand=world.active() && !fieldSpace;
+            fieldSpace|=world.active();
+            int availableDepth=max3D-(fieldSpace ? WorldLightField.DEPTH : 0);
+            long capacity=(long)(max3D/X)*(max3D/Y)*(availableDepth/DEPTH);
             count=(int)Math.min(cabins.size(),Math.min(capacity,(long)max2D*max2D*GROUP/(6*GROUP+2)));
             int required=Math.max(1,count);
-            if (required>uploaded.length) resizeAtlas(required);
+            boolean resized=expand || required>uploaded.length;
+            if (resized) resizeAtlas(required);
+            if (world.active()) world.upload(layers*DEPTH,pixels,resized);
             int texels=6*required+2*((required+GROUP-1)/GROUP);
             if (texels>(long)tableWidth*tableHeight) resizeTable(texels);
             transforms.clear();
@@ -122,12 +129,17 @@ final class CabinAtlas implements AutoCloseable {
     }
 
     private void resizeAtlas(int required) {
-        int maxCols=max3D/X, maxRows=max3D/Y, maxLayers=max3D/DEPTH;
+        int tail=fieldSpace ? WorldLightField.DEPTH : 0;
+        int maxCols=max3D/X, maxRows=max3D/Y, maxLayers=(max3D-tail)/DEPTH;
         int grow=(int)Math.min((long)maxCols*maxRows*maxLayers, Math.max(required,2L*uploaded.length));
         columns=Math.min(maxCols,(int)Math.ceil(Math.sqrt(grow)));
         rows=Math.min(maxRows,(grow+columns-1)/columns);
+        if (fieldSpace) {
+            columns=Math.max(columns,(WorldLightField.WIDTH+X-1)/X);
+            rows=Math.max(rows,(WorldLightField.HEIGHT+Y-1)/Y);
+        }
         layers=(grow+columns*rows-1)/(columns*rows);
-        glTexImage3D(GL_TEXTURE_3D,0,GL_RGB8,X*columns,Y*rows,DEPTH*layers,0,GL_RGB,GL_UNSIGNED_BYTE,0L);
+        glTexImage3D(GL_TEXTURE_3D,0,GL_RGB8,X*columns,Y*rows,DEPTH*layers+tail,0,GL_RGB,GL_UNSIGNED_BYTE,0L);
         uploaded=new byte[columns*rows*layers][];
     }
 
@@ -151,6 +163,7 @@ final class CabinAtlas implements AutoCloseable {
         if (pixels!=null) MemoryUtil.memFree(pixels);
         if (transforms!=null) MemoryUtil.memFree(transforms);
         atlas=table=count=tableWidth=tableHeight=0;
+        fieldSpace=false;
         uploaded=new byte[0][];
         pixels=null;
         transforms=null;

@@ -5,6 +5,32 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class VehicleDoorStateTest {
+    @Test void lateWholeVehicleSamplesLeaveAnUnchangedLeafInMotion() {
+        var server=create();
+        var client=create();
+        server.manual("front",5000);
+        var opening=server.save(5000);
+        client.synchronize(opening,20);
+        assertFalse(client.synchronize(opening,25));
+        server.manual("rear",5001);
+        assertTrue(client.synchronize(server.save(5001),28));
+        assertEquals(.425,client.progress("front",28.5),1e-9);
+        assertEquals(.0125,client.progress("rear",28.5),1e-9);
+        server.manual("front",5010);
+        client.synchronize(server.save(5010),30);
+        assertTrue(client.closing("front"));
+        var closing=server.save(5010);
+        client.synchronize(closing,32);
+        assertEquals(.375,client.progress("front",32.5),1e-9);
+        server.tick(5013,(id,from,next)->true);
+        client.synchronize(server.save(5013),33);
+        double held=client.progress("front",34);
+        assertEquals(held,client.progress("front",45));
+        server.tick(5020,(id,from,next)->false);
+        client.synchronize(server.save(5020),46);
+        assertEquals(held-.05,client.progress("front",47),1e-9);
+    }
+
     private VehicleDoorState create() {
         return new VehicleDoorState(
                 List.of(new VehicleDoorState.Door("front", 20, true), new VehicleDoorState.Door("rear", 40, false)),

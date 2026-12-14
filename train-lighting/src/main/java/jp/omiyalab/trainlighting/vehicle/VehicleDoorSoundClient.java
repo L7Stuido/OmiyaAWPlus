@@ -91,6 +91,7 @@ public final class VehicleDoorSoundClient {
         var level = Minecraft.getInstance().level;
         useWorld(level);
         if (level == null) return;
+        if (!Minecraft.getInstance().isPaused() && level.tickRateManager().runsNormally()) VehicleDoorSync.advanceClientTick();
         long now = level.getGameTime();
         if (now != lastTick) {
             long previous = lastTick;

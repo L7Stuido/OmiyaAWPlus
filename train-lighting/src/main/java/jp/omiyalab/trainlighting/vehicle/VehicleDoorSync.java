@@ -15,6 +15,13 @@ import net.neoforged.neoforge.network.registration.NetworkRegistry;
 
 /** A time anchor for doors in this vehicle. Skin geometry and audio never travel with motion changes. */
 public record VehicleDoorSync(BlockPos parent, String skin, long tick, CompoundTag motion) implements CustomPacketPayload {
+    private static volatile long clientTicks;
+
+    static void advanceClientTick() { clientTicks++; }
+
+    public static long animationTick(net.minecraft.world.level.Level level) {
+        return level.isClientSide ? clientTicks : level.getGameTime();
+    }
     private static final Type<VehicleDoorSync> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath("omiya_train_lighting", "vehicle_door_motion"));
 
@@ -35,7 +42,7 @@ public record VehicleDoorSync(BlockPos parent, String skin, long tick, CompoundT
         if (!(owner.getLevel() instanceof ServerLevel level)) return;
         long now = level.getGameTime();
         var pos = owner.getBlockPos();
-        var message = new VehicleDoorSync(pos, owner.getSkin().identifier(), now, doors.state.save(now));
+        var message = new VehicleDoorSync(pos, owner.getSkin().identifier(), now, doors.motionSample(now));
         for (var player : level.getChunkSource().chunkMap.getPlayers(new ChunkPos(pos), false)) {
             if (NetworkRegistry.hasChannel(player.connection, TYPE.id()))
                 PacketDistributor.sendToPlayer(player, message);

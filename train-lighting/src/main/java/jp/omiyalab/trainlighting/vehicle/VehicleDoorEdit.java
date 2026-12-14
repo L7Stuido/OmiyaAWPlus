@@ -67,6 +67,7 @@ public record VehicleDoorEdit(BlockPos port,String skin,UUID transfer,int index,
         boolean edit = wrench(player);
         if (!edit && !player.getMainHandItem().isEmpty()) return false;
         var hit = vehicle.pick(player,level.getGameTime());
+        if (hit != null && hit.isSeat()) return false;
         if (edit && player.mayBuild()) VehicleDoorClient.edit(vehicle,pos,hit == null ? "" : hit.door());
         else if (!edit && hit != null) PacketDistributor.sendToServer(new Manual(pos.immutable()));
         else return false;
@@ -86,7 +87,11 @@ public record VehicleDoorEdit(BlockPos port,String skin,UUID transfer,int index,
                 var hit = vehicle.pick(player,player.level().getGameTime());
                 if (hit == null) return;
                 var contact = player.getEyePosition().add(player.getLookAngle().scale((player.blockInteractionRange()+.01)*hit.t()));
-                if (player.level().mayInteract(player,BlockPos.containing(contact))) vehicle.manual(hit.door(),player);
+                if (!player.level().mayInteract(player,BlockPos.containing(contact))) return;
+                if (hit.isSeat()) {
+                    if (!player.isSecondaryUseActive() && !VehicleSeats.sit(vehicle,hit.seatIndex(),player))
+                        player.displayClientMessage(Component.literal("该座位当前无法入座"),true);
+                } else vehicle.manual(hit.door(),player);
             });
         }
     }

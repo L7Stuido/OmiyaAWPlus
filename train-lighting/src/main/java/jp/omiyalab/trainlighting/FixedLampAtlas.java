@@ -21,7 +21,7 @@ final class FixedLampAtlas implements AutoCloseable {
         if (!point && words.length!=WIDTH*HEIGHT*4) throw new IllegalArgumentException("Invalid fixed lamp map size");
         boolean clear=true;
         for (int i=0;i<words.length;i+=4) {
-            if (words[i]!=Float.floatToRawIntBits(Float.POSITIVE_INFINITY) || words[i+1]!=-1) {
+            if (words[i]!=Float.floatToRawIntBits(Float.POSITIVE_INFINITY) || words[i+1]!=-1 || words[i+3]<0) {
                 clear=false;
                 break;
             }

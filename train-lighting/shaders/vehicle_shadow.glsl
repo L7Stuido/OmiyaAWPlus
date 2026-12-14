@@ -84,13 +84,21 @@ float omiyaTraceHull(mat4 grid,sampler3D hull,ivec3 size,int address,vec3 source
                 ivec3 endCell=min(size,(brick+1)*brickWidth);
                 ivec3 startCell=brick*brickWidth;
                 previous=0.;
-                do {
-                    entry=min(edge.x,min(edge.y,edge.z));
-                    if(first+entry>=last) return transmission;
-                    ivec3 picked=ivec3(lessThanEqual(edge,vec3(entry)));
-                    cell+=picked*stepDir;
-                    edge+=vec3(picked)*delta;
-                } while(all(greaterThanEqual(cell,startCell)) && all(lessThan(cell,endCell)));
+                // edge is the next voxel boundary. Count the crossings up to
+                // and including the first brick exit, including tied axes.
+                ivec3 steps=mix(cell-startCell+1,endCell-cell,greaterThan(stepDir,ivec3(0)));
+                vec3 exitEdge=edge+vec3(steps-1)*delta;
+                exitEdge=mix(exitEdge,vec3(1e30),equal(stepDir,ivec3(0)));
+                entry=min(exitEdge.x,min(exitEdge.y,exitEdge.z));
+                if(first+entry>=last) return transmission;
+                vec3 crossed=ceil((entry-edge)/delta);
+                crossed=clamp(crossed,vec3(0),vec3(steps-1));
+                // An exact tie must advance every crossing axis.
+                crossed+=vec3(lessThanEqual(edge+crossed*delta,vec3(entry)));
+                crossed=mix(crossed,vec3(steps),lessThanEqual(exitEdge,vec3(entry)));
+                crossed=mix(crossed,vec3(0),equal(stepDir,ivec3(0)));
+                cell+=ivec3(crossed)*stepDir;
+                edge=max(edge+crossed*delta,vec3(entry));
                 if(any(lessThan(cell,ivec3(0)))||any(greaterThanEqual(cell,size))) break;
                 continue;
             }

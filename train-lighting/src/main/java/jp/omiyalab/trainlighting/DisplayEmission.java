@@ -17,6 +17,7 @@ final class DisplayEmission {
         String key;
         NativeImage sampled;
         int step = -1;
+        long lastValid;
         final int[] colors = new int[4];
     }
     private static final Map<ElectronicDisplayModule,State> states = new WeakHashMap<>();
@@ -57,6 +58,7 @@ final class DisplayEmission {
                 state.strip = new Strip(List.copyOf(urls),width,height,vertical);
                 state.key = DisplayStrips.key(urls,width,height,vertical);
                 state.sampled = null;
+                state.step = -1;
             }
             var texture = DisplayStrips.textures().get(state.key);
             int frames = urls.size();
@@ -66,10 +68,14 @@ final class DisplayEmission {
                 pos = 0;
                 frames = 1;
             }
-            if (texture == null || texture.equals(DisplayTextureManager.missingTexture())) return DARK;
-            if (!(Minecraft.getInstance().getTextureManager().getTexture(texture) instanceof DynamicTexture tex)) return DARK;
-            var image = tex.getPixels();
-            if (image == null) return DARK;
+            var client=Minecraft.getInstance();
+            long now=client.level.getGameTime();
+            NativeImage image=null;
+            if (texture!=null && !texture.equals(DisplayTextureManager.missingTexture())
+                    && client.getTextureManager().getTexture(texture) instanceof DynamicTexture tex)
+                image=tex.getPixels();
+            if (image==null) return state.step>=0 && now-state.lastValid<=5 ? state.colors : DARK;
+            state.lastValid=now;
             int step = Math.round(pos*64);
             if (state.sampled != image || state.step != step) {
                 for (int i=0; i<4; i++)

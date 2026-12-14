@@ -12,15 +12,24 @@ import java.util.List;
 /** A BB cube stores one corner and its three adjacent corners. Mesh faces store triangles. */
 public record PlayerSolid(Vec3 a, Vec3 b, Vec3 c, Vec3 d) {
     public static final String KEY = "omiya:player_solids";
+    public static final String SEAT_KEY = "omiya:seat_cubes";
 
     public static boolean present(List<SkinPart> parts) {
+        return present(parts,KEY);
+    }
+
+    public static boolean present(List<SkinPart> parts,String key) {
         for (var part : parts)
-            if (part.properties().containsKey(KEY) || present(part.children())) return true;
+            if (part.properties().containsKey(key) || present(part.children(),key)) return true;
         return false;
     }
 
     public static List<PlayerSolid> read(SkinPart part) {
-        if (!(part.properties().get(KEY) instanceof List<?> values)) return List.of();
+        return read(part,KEY);
+    }
+
+    public static List<PlayerSolid> read(SkinPart part,String key) {
+        if (!(part.properties().get(key) instanceof List<?> values)) return List.of();
         var solids = new ArrayList<PlayerSolid>();
         for (Object value : values) {
             if (!(value instanceof List<?> row) || (row.size()!=9 && row.size()!=12)) continue;

@@ -160,7 +160,8 @@ public class BlockBenchExporter {
         if (!rootPart.geometries().isEmpty()) {
             var builder = new SkinPart.Builder(SkinPartTypes.ADVANCED);
             builder.geometries(rootPart.geometries());
-            if (rootPart.properties().containsKey(PlayerSolid.KEY)) builder.properties(rootPart.properties().copy());
+            if (rootPart.properties().containsKey(PlayerSolid.KEY) || rootPart.properties().containsKey(PlayerSolid.SEAT_KEY))
+                builder.properties(rootPart.properties().copy());
             rootPart.addPart(builder.build());
         }
         return rootPart;
@@ -198,7 +199,8 @@ public class BlockBenchExporter {
             if (tracks != null) source.put("omiya:blockbench_tracks", tracks);
         }
         var solids = new ArrayList<List<Float>>();
-        for (var cube : bone.cubes) if (bone.solid || cube.solid) {
+        var seats = new ArrayList<List<Float>>();
+        for (var cube : bone.cubes) if (bone.solid || cube.solid || cube.seat) {
             var p=cube.origin;
             var s=cube.size;
             var rect=new OpenRectangle3f(p.x(),p.y(),p.z(),s.x(),s.y(),s.z()).inflate(cube.inflate);
@@ -207,7 +209,9 @@ public class BlockBenchExporter {
                     new Vec3(first.x,rect.maxY(),first.z),new Vec3(first.x,first.y,rect.maxZ()));
             var pose=new OpenPoseStack();
             OpenTransform3f.create(OpenVector3f.ZERO,cube.rotation,OpenVector3f.ONE,cube.pivot,OpenVector3f.ZERO).apply(pose);
-            solids.add(solid.transform(pose.last().pose()).encode());
+            var shape = solid.transform(pose.last().pose()).encode();
+            if (bone.solid || cube.solid) solids.add(shape);
+            if (cube.seat) seats.add(shape);
         }
         for (var mesh : bone.meshes) if (bone.solid || mesh.solid) {
             var pose=new OpenPoseStack();
@@ -218,6 +222,7 @@ public class BlockBenchExporter {
             }
         }
         if (!solids.isEmpty()) source.put(PlayerSolid.KEY,solids);
+        if (!seats.isEmpty()) source.put(PlayerSolid.SEAT_KEY,seats);
         if (!source.isEmpty()) builder.properties(source);
         builder.transform(OpenTransform3f.create(bone.origin, bone.rotation, OpenVector3f.ONE, bone.pivot, OpenVector3f.ZERO));
         builder.children(children);
@@ -481,8 +486,10 @@ public class BlockBenchExporter {
         public boolean mirror = false;
 
         final boolean solid;
+        final boolean seat;
         public Cube(BlockBenchCube cube) {
             solid=cube.name().contains("实体");
+            seat=cube.name().contains("座位");
             this.origin = cube.from();
             this.size = cube.to().subtracting(cube.from());
             this.inflate = cube.inflate();

@@ -55,7 +55,7 @@ public final class ConfigurableDoorBlockEntity extends BlockEntity {
         } else if (level == null) {
             return transitionFrom;
         } else {
-            elapsed = Math.max(0.0D, level.getGameTime() + partialTick - transitionStart);
+            elapsed = Math.max(0.0D, (level.getGameTime() - transitionStart) + (double) partialTick);
         }
         double fraction = Math.min(1.0D, elapsed / definition.durationTicks());
         double value = targetOpen
@@ -251,9 +251,11 @@ public final class ConfigurableDoorBlockEntity extends BlockEntity {
         if (tag.contains("TransitionStart")) {
             transitionFrom = Math.max(0.0F, Math.min(1.0F, tag.getFloat("TransitionFrom")));
             transitionStart = tag.getLong("TransitionStart");
+            clientClock = false;
         } else if (tag.contains("Progress")) {
             transitionFrom = Math.max(0.0F, Math.min(1.0F, tag.getFloat("Progress")));
             transitionStart = level == null ? 0L : level.getGameTime();
+            clientClock = false;
         }
         clockInitialized = true;
         if (level != null && level.isClientSide) hydrateClientAssets();

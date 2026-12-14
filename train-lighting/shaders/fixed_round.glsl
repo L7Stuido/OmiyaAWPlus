@@ -112,6 +112,35 @@ vec3 omiyaRoundVisibility(int slot,int sampleIndex,vec3 ray,vec3 normal,float d,
     return result;
 }
 
+float omiyaSurfaceLight(int slot,vec3 p,vec3 n) {
+    vec3 a=abs(n);
+    int axis=a.x>=max(a.y,a.z) ? 0 : (a.y>=a.z ? 1 : 2);
+    int u=(axis+1)%3,v=(axis+2)%3;
+    if(max(a[u],a[v])>.0004) return -1.;
+    int side=axis*2+int(n[axis]<0.);
+    int columns=textureSize(omiyaFixedRoundMaps,0).x/384;
+    ivec2 tile=ivec2(slot%columns,slot/columns)*ivec2(384,256);
+    ivec2 header=tile+ivec2(4*side,0);
+    uint tag=texelFetch(omiyaFixedRoundMaps,header,0).w;
+    if((tag&0xffff0000u)!=0xa5310000u) return -1.;
+    float depth=uintBitsToFloat(texelFetch(omiyaFixedRoundMaps,header+ivec2(1,0),0).w);
+    if(abs(p[axis]-depth)>.00045) return -1.;
+    u=int(tag&3u);v=3-axis-u;
+    vec2 start=uintBitsToFloat(uvec2(texelFetch(omiyaFixedRoundMaps,header+ivec2(2,0),0).w,
+                                     texelFetch(omiyaFixedRoundMaps,header+ivec2(3,0),0).w));
+    vec2 uv=(vec2(p[u],p[v])-start)*32.;
+    if(any(lessThan(uv,vec2(0)))||any(greaterThanEqual(uv,vec2(383,83)))) return -1.;
+    ivec2 base=tile+ivec2(0,4+84*int((tag>>4)&3u))+ivec2(uv);
+    uvec4 bits=uvec4(texelFetch(omiyaFixedRoundMaps,base,0).w,texelFetch(omiyaFixedRoundMaps,base+ivec2(1,0),0).w,
+                     texelFetch(omiyaFixedRoundMaps,base+ivec2(0,1),0).w,texelFetch(omiyaFixedRoundMaps,base+ivec2(1),0).w);
+    if((bits.x&bits.y&bits.z&bits.w&0x80000000u)==0u) return -1.;
+    vec4 values=uintBitsToFloat(bits&0x7fffffffu);
+    // Preserve high-contrast silhouette detail and thin shadow edges.
+    if(max(max(values.x,values.y),max(values.z,values.w))-min(min(values.x,values.y),min(values.z,values.w))>.015) return -1.;
+    vec2 f=fract(uv);
+    return mix(mix(values.x,values.y,f.x),mix(values.z,values.w,f.x),f.y);
+}
+
 vec3 omiyaFixedDisk(vec4 lamp,vec4 colour,vec4 beam,vec3 p,vec3 normal,vec4 metadata,int mode,vec2 rectHalfSize) {
     // A unit tangent is the original lamp range. The tangent length scales
     // the falloff distance together with the geometric range sent in lamp.w.
@@ -121,10 +150,27 @@ vec3 omiyaFixedDisk(vec4 lamp,vec4 colour,vec4 beam,vec3 p,vec3 normal,vec4 meta
     vec3 end=worldToLamp*(p-lamp.xyz), n=worldToLamp*normal;
     float offset=.70710678*max(0.,length(beam.xyz)-1.);
     bool rectangular=rectHalfSize.x>0.;
+    // All samples lie on z=0. Reject only when even the most
+    // favourable point of the emitter is behind the receiver.
+    float maxOffset=rectangular ? .5*dot(abs(n.xy),rectHalfSize) : offset*max(abs(n.x),abs(n.y));
+    if(dot(n,end)>maxOffset+.0001) return vec3(0.);
+    if(beam.w>=0. && end.z<=0.) return vec3(0.);
     if (rectangular) lamp.w-=.5*length(rectHalfSize);
     float viewDistance=length(p);
     int sampleCount=omiyaAreaSampleCount(viewDistance);
     int slot=-3-int(metadata.w);
+#ifdef OMIYA_SURFACE_DOORS
+    if(mode==1) {
+        float reach=rectangular ? .5*length(rectHalfSize) : offset;
+        // Bounds include shifted source samples, snapped angular texels and
+        // the receiver-plane distance clamp, even at the coarsest 16x16 LOD.
+        if (!omiyaDoorNearPath(lamp.xyz,p-lamp.xyz,reach+.45*(length(end)+reach)+.015)) mode=0;
+    }
+#endif
+    if (slot>=0 && mode==0 && sampleCount==4 && omiyaFixedMapStride(viewDistance)==1) {
+        float cached=omiyaSurfaceLight(slot,end,n);
+        if(cached>=0.) return cached*colour.rgb*colour.w*omiyaVisibility(lamp.xyz,p);
+    }
     vec3 light=vec3(0);
     for (int i=0;i<4;++i) {
         bool useSample=sampleCount==1 ? i==0 :

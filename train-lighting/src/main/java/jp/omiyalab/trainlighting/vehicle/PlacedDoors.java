@@ -54,7 +54,7 @@ public final class PlacedDoors {
         VehicleDoorModel model;
         try {
             var catalog = IntegratedDoorCatalog.from(skin);
-            model = catalog.isEmpty() && !moe.plushie.armourers_workshop.core.skin.door.PlayerSolid.present(skin.parts())
+            model = catalog.isEmpty() && !PlayerSolid.present(skin.parts()) && !PlayerSolid.present(skin.parts(),PlayerSolid.SEAT_KEY)
                     ? null : new VehicleDoorModel(skin, catalog, config);
         } catch (RuntimeException badModel) {
             moe.plushie.armourers_workshop.init.ModLog.warn("Skipping invalid vehicle door geometry for {}", skin.customName(), badModel);
@@ -110,7 +110,8 @@ public final class PlacedDoors {
         var model = model(skin, config);
         if (model == null || model.placementCells().isEmpty()) return null;
         var vehicle = new PlacedDoors(owner, skin, model, config);
-        if (owner.getLevel() != null && owner.getLevel().isClientSide() && !model.doors.isEmpty()) VehicleDoorShadows.loaded(vehicle);
+        if (owner.getLevel() != null && owner.getLevel().isClientSide() && (!model.doors.isEmpty() || model.hasSeats()))
+            VehicleDoorShadows.loaded(vehicle);
         return vehicle;
     }
 
@@ -171,10 +172,11 @@ public final class PlacedDoors {
             var offset=VehicleDoorModel.rotate(Vec3.atLowerCornerOf(cell),rotation);
             var pos = anchor.offset((int)Math.round(offset.x),(int)Math.round(offset.y),(int)Math.round(offset.z));
             occupiedCells.put(pos,cell);
-            if (!model.cells().contains(cell)) continue;
-            modelCells.put(pos,cell);
+            if (!model.cells().contains(cell) && !model.seatCell(cell)) continue;
             var bounds=new AABB(pos);
             pickBounds=pickBounds==null ? bounds : pickBounds.minmax(bounds);
+            if (!model.cells().contains(cell)) continue;
+            modelCells.put(pos,cell);
             for (String door : model.doorsAtCell(cell)) travelBounds.merge(door,new AABB(pos),AABB::minmax);
         }
         model.ports(rotation).forEach((door,offset)->{
@@ -210,9 +212,9 @@ public final class PlacedDoors {
         var eye = player.getEyePosition();
         var end = eye.add(player.getLookAngle().scale(player.blockInteractionRange()));
         var center = owner.getBlockPos().getCenter();
-        var leaf = model.pick(state, owner.getLevel().getGameTime(), rotation,
+        var leaf = model.pick(state, VehicleDoorSync.animationTick(owner.getLevel()), rotation,
                 storage(eye).subtract(center), storage(end).subtract(center));
-        if (leaf == null || !visible(player,eye,end,leaf.t())) return null;
+        if (leaf == null || leaf.isSeat() || !visible(player,eye,end,leaf.t())) return null;
         var port = doorPorts.get(leaf.door());
         return port == null ? null : new CableHit(port,leaf.door());
     }
@@ -291,6 +293,16 @@ public final class PlacedDoors {
         invalidateShapes();
     }
 
+    public synchronized void synchronizeMotion(CompoundTag data,long tick) {
+        if (state.synchronize(data,tick)) invalidateShapes();
+    }
+
+    public CompoundTag motionSample(long now) {
+        var data=state.save(now);
+        data.putLong("OmiyaMotionRevision",state.poseRevision());
+        return data;
+    }
+
     private void publish() {
         var level=owner.getLevel();
         if(level==null || level.isClientSide || !restored) return;
@@ -336,12 +348,33 @@ public final class PlacedDoors {
             return shared instanceof Holder holder ? holder.omiya$doors() : null;
         }
         var parent=block.getParent();
-        return parent instanceof Holder holder ? holder.omiya$doors() : null;
+        if (!(parent instanceof Holder holder)) return null;
+        var vehicle=holder.omiya$doors();
+        // The parent anchor remains addressable for saved state and wiring. Child
+        // cells only enter the vehicle path when they contain an actual door or a
+        // marked player-solid part. Decorative AW cells must keep vanilla targeting.
+        return vehicle != null && (block == parent || vehicle.sharedCell(pos)) ? vehicle : null;
     }
 
-    Set<BlockPos> interactionCells() { return modelCells.keySet(); }
+    Set<BlockPos> interactionCells() {
+        if (!model.hasSeats()) return modelCells.keySet();
+        var cells = new HashSet<>(modelCells.keySet());
+        occupiedCells.forEach((position,cell) -> { if (model.seatCell(cell)) cells.add(position); });
+        return cells;
+    }
+
+    List<SeatCube> seats() {
+        configurePlacement();
+        return model.seats(rotation);
+    }
+
+    Set<BlockPos> sharedCells() {
+        configurePlacement();
+        return Set.copyOf(occupiedCells.keySet());
+    }
 
     VehicleDoorModel.Hit pickLocal(Vec3 from, Vec3 to, double now) {
+        configurePlacement();
         if (pickBounds==null || !pickBounds.contains(from) && pickBounds.clip(from,to).isEmpty()) return null;
         var center=owner.getBlockPos().getCenter();
         return model.pick(state, now, rotation, from.subtract(center), to.subtract(center));
@@ -395,7 +428,7 @@ public final class PlacedDoors {
         configurePlacement();
         var cell=outline ? modelCells.get(pos) : occupiedCells.get(pos);
         if(cell==null) return outline ? null : Shapes.empty();
-        var now=owner.getLevel().getGameTime();
+        var now=VehicleDoorSync.animationTick(owner.getLevel());
         if (state.moving() && cachedTick!=now) {
             invalidateShapes();
             cachedTick=now;

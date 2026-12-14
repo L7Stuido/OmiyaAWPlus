@@ -65,7 +65,7 @@ public final class VehicleDoorTargets {
         var end=eye.add(player.getViewVector(partial).scale(range));
         if (mc.hitResult instanceof EntityHitResult entity && eye.distanceTo(entity.getLocation())<range)
             end=entity.getLocation();
-        double now=mc.level.getGameTime()+(double)partial;
+        double now=VehicleDoorSync.animationTick(mc.level)+(double)partial;
         trace(mc,index,eye,end,now,null);
         if (SABLE) {
             var bounds=new BoundingBox3d(new AABB(eye,end).inflate(index.reachBeyondAnchor));

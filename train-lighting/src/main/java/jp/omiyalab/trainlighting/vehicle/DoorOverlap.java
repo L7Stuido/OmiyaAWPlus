@@ -33,17 +33,21 @@ public final class DoorOverlap {
             }
         });
     }
-    public static void register(SkinnableBlockEntity parent) {
+    public static boolean register(SkinnableBlockEntity parent) {
         var level = parent.getLevel();
-        if (level == null || !parent.isParent()) return;
+        if (level == null || !parent.isParent()) return false;
         var owners = ((Index)level).omiya$doorOwners();
-        for (var offset : parent.getRefers()) if (!BlockPos.ZERO.equals(offset))
-            owners.put(parent.getBlockPos().offset(offset).asLong(), parent);
+        owners.entrySet().removeIf(entry -> entry.getValue() == parent);
+        if (!(parent instanceof PlacedDoors.Holder holder)) return false;
+        var car = holder.omiya$doors();
+        if (car == null) return false;
+        for (var pos : car.sharedCells()) owners.put(pos.asLong(), parent);
+        return true;
     }
     public static void remove(SkinnableBlockEntity parent) {
         if (parent.getLevel() == null || !parent.isParent()) return;
         var owners = ((Index)parent.getLevel()).omiya$doorOwners();
-        for (var offset : parent.getRefers()) owners.remove(parent.getBlockPos().offset(offset).asLong(), parent);
+        owners.entrySet().removeIf(entry -> entry.getValue() == parent);
     }
     public static SkinnableBlockEntity parent(Level level, BlockPos pos) {
         var map = ((Index)level).omiya$doorOwners();

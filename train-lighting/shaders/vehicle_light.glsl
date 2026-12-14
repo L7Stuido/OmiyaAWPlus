@@ -5,6 +5,7 @@ uniform sampler2D omiyaCabinTable;
 uniform int omiyaCabinCount;
 uniform sampler2D omiyaLights;
 uniform int omiyaLightCount;
+uniform vec3 omiyaFieldCamera;
 #ifdef OMIYA_INDEPENDENT_BODIES
 uniform int omiyaLightOwnerBase;
 #endif
@@ -193,7 +194,7 @@ vec3 omiyaTransmit(vec3 source,vec3 p,vec3 normal,bool areaLight,inout vec2 powe
 }
 
 vec3 omiyaLampSample(vec3 source, vec3 axis, float cone, float radius, float inverseRangeScale,
-                     vec3 p, vec3 normal,bool areaLight) {
+                     vec3 p, vec3 normal,bool areaLight,float peak) {
     vec3 delta = source-p;
     float d = length(delta);
     vec3 incoming = delta/max(d,.001);
@@ -205,6 +206,12 @@ vec3 omiyaLampSample(vec3 source, vec3 axis, float cone, float radius, float inv
     float tail = 1.-smoothstep(0.,1.,d/radius);
     float falloffDistance=d*inverseRangeScale;
     vec2 power=vec2(incidence*lobe*tail*tail/(1.+.4*falloffDistance*falloffDistance));
+    // Bound the final contribution before tracing shells, doors and glass.
+    if (!areaLight && radius>2.) {
+        float upper=peak*power.x;
+        if (upper<=.00012) return vec3(0.);
+        power*=smoothstep(.00012,.00036,upper);
+    }
     vec3 tint=omiyaTransmit(source,p,normal,areaLight,power);
     return power.x*tint;
 }
@@ -225,13 +232,14 @@ vec3 omiyaDirect(vec4 lamp, vec4 colour, vec4 beam, vec3 p, vec3 normal) {
             if (i>=sampleCount) continue;
             vec3 offset=sampleCount==1 ? vec3(0.) : (i<2 ? x : y);
             if (sampleCount!=1 && (i&1)!=0) offset=-offset;
-            light+=omiyaLampSample(lamp.xyz+offset,axis,beam.w,lamp.w,1.,p,normal,true);
+            light+=omiyaLampSample(lamp.xyz+offset,axis,beam.w,lamp.w,1.,p,normal,true,0.);
         }
         light/=float(sampleCount);
     } else {
         // LightTable encodes a variable point beam as .25 / (1 + rangeScale).
         float inverseRangeScale = axisLength>0. && axisLength<.25 ? axisLength/(.25-axisLength) : 1.;
-        light = omiyaLampSample(lamp.xyz,axis,beam.w,lamp.w,inverseRangeScale,p,normal,false);
+        float peak=max(colour.r,max(colour.g,colour.b))*colour.w;
+        light = omiyaLampSample(lamp.xyz,axis,beam.w,lamp.w,inverseRangeScale,p,normal,false,peak);
     }
     if (all(equal(light,vec3(0)))) return vec3(0.);
     return colour.rgb*colour.w*light*omiyaVisibility(lamp.xyz,p);
@@ -259,12 +267,55 @@ void omiyaRotorPair(vec4 lamp,vec4 colour,vec4 beam,vec3 p,vec3 normal,inout vec
     light+=colour.rgb*colour.w*(power.y*tint)*visible;
 }
 
+// WorldLightField packs two 8x4x8 rings at the end of the RGB cabin atlas.
+// The one-block apron keeps filtering local even at a wrapped section boundary.
+vec3 omiyaStationLight(vec3 p,vec3 normal) {
+#ifdef OMIYA_WORLD_LIGHTING
+    if (omiyaFieldCamera.x<0.) return vec3(0.);
+#ifdef OMIYA_INDEPENDENT_BODIES
+    if (omiyaReceiverOwnerId==0) return vec3(0.);
+#else
+    // Shared-body mode has no owner image. Limit the field to cabin bounds.
+    bool nearCabin=false;
+    int width=textureSize(omiyaCabinTable,0).x;
+    for(int i=0;i<omiyaCabinCount;i++) {
+        int base=(i/8)*50+2+(i%8)*6;
+        if(all(greaterThanEqual(p,omiyaCabinData(base,width).xyz)) &&
+           all(lessThanEqual(p,omiyaCabinData(base+1,width).xyz))) {nearCabin=true; break;}
+    }
+    if (!nearCabin) return vec3(0.);
+#endif
+    vec3 margin=vec3(48.,16.,48.)-abs(p);
+    float fade=smoothstep(0.,6.,min(margin.x,min(margin.y,margin.z)));
+    if (fade<=0.) return vec3(0.);
+    vec3 size=vec3(textureSize(omiyaCabinFields,0));
+    if (size.z<528.) return vec3(0.);
+    vec3 pos=mod(omiyaFieldCamera+p,vec3(128.,64.,128.));
+    vec3 uv=floor(pos/16.)*18.+mod(pos,16.)+1.;
+    uv.z+=size.z-288.;
+    vec3 strength=textureLod(omiyaCabinFields,uv/size,0.).rgb;
+    if (max(strength.x,max(strength.y,strength.z))<=0.) return vec3(0.);
+    vec3 incident=(textureLod(omiyaCabinFields,(uv+vec3(0,0,144))/size,0.).rgb*255.-128.)/15.;
+    float cosine=dot(normal,incident)/max(.25,length(incident));
+    float angular=mix(.35,max(0.,cosine),smoothstep(0.,.75,length(incident)));
+    if (angular<=0.) return vec3(0.);
+    // One representative path for the entire field, regardless of station size.
+    omiyaClearanceLow.w=-1.;
+    vec2 power=vec2(angular);
+    vec3 tint=omiyaTransmit(p+incident,p,normal,false,power);
+    return 4.*strength*strength*power.x*tint*fade;
+#else
+    return vec3(0.);
+#endif
+}
+
 // Omiya spatial lookup
 vec3 omiyaLighting(vec3 p, vec3 normal, vec3 albedo) {
 #ifdef OMIYA_INDEPENDENT_BODIES
     omiyaPathOwnerId=omiyaReceiverOwnerId;
 #endif
-    vec3 light = omiyaCabinLighting(p,normal);
+    vec3 light = omiyaStationLight(p,normal);
+    light += omiyaCabinLighting(p,normal);
     int width = textureSize(omiyaLights,0).x;
     vec3 tablePos=p+omiyaTableOffset;
     OmiyaLightGroups groups=omiyaGroups(tablePos,width);

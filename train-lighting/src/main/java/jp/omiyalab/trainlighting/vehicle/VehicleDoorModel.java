@@ -25,7 +25,10 @@ import moe.plushie.armourers_workshop.core.skin.door.PlayerSolid;
 /** Immutable per-skin geometry, with numeric keyframes sampled by AW's own interpolation functions. */
 public final class VehicleDoorModel {
     public record Node(String id, SkinPart part) {}
-    public record Hit(String door, double t, AABB bounds) {}
+    public record Hit(String door, double t, AABB bounds, int seatIndex) {
+        public Hit(String door, double t, AABB bounds) { this(door,t,bounds,0); }
+        public boolean isSeat() { return seatIndex > 0; }
+    }
     record Triangle(Vec3 a, Vec3 b, Vec3 c) {}
     record Mesh(String door, Role role, List<Node> chain, List<Triangle> faces, AABB bounds, List<AABB> collision) {}
     public record Spec(IntegratedDoorCatalog.Door door, Map<String, Role> roles, boolean pinch, int ticks) {}
@@ -33,6 +36,23 @@ public final class VehicleDoorModel {
     public final List<VehicleDoorState.Group> groups = new ArrayList<>();
     public final Map<String, String> groupNames = new LinkedHashMap<>();
     private final List<Mesh> targets = new ArrayList<>();
+    private final List<PlayerSolid> seatShapes = new ArrayList<>();
+    private final Set<BlockPos> seatCells = new HashSet<>();
+    boolean seatCell(BlockPos cell) { return seatCells.contains(cell); }
+    private final Map<OpenVector3f,List<SeatCube>> seatCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private final boolean hasSeats;
+
+    public boolean hasSeats() { return hasSeats; }
+
+    List<SeatCube> seats(OpenVector3f rotation) {
+        if (!hasSeats) return List.of();
+        return seatCache.computeIfAbsent(rotation, angle -> {
+            var pose = new OpenPoseStack();
+            pose.rotate(new OpenQuaternionf(angle.x(),angle.y(),angle.z(),true));
+            return seatShapes.stream().map(shape -> SeatCube.from(shape.transform(pose.last().pose())))
+                    .filter(Objects::nonNull).toList();
+        });
+    }
     record SolidPart(String door,List<Node> chain,List<PlayerSolid> shapes) {}
     record SolidSample(double progress,boolean closing,List<SolidCollision> shapes) {}
     private final List<SolidPart> marked=new ArrayList<>();
@@ -82,7 +102,8 @@ public final class VehicleDoorModel {
             doors.put(door.id(), spec);
             roles.forEach((node, role) -> {owner.put(node, door.id()); nodeRoles.put(node, role);});
         }
-        if (doors.isEmpty() && !PlayerSolid.present(skin.parts())) return;
+        hasSeats = PlayerSolid.present(skin.parts(),PlayerSolid.SEAT_KEY);
+        if (doors.isEmpty() && !hasSeats && !PlayerSolid.present(skin.parts())) return;
         var groupSettings = config.getCompound("groups");
         for (String id : groupSettings.getAllKeys()) {
             var group = groupSettings.getCompound(id);
@@ -132,6 +153,17 @@ public final class VehicleDoorModel {
         indexCells();
         placementCells.addAll(cells.keySet());
         indexMarkedCells();
+        for (var seat : seats(OpenVector3f.ZERO)) {
+            var bounds = seat.bounds().move(.5,.5,.5).deflate(1e-6);
+            if (bounds.getXsize()>64 || bounds.getYsize()>64 || bounds.getZsize()>64)
+                throw new IllegalArgumentException("Oversized seat");
+            for (var pos : BlockPos.betweenClosed(BlockPos.containing(bounds.minX,bounds.minY,bounds.minZ),
+                    BlockPos.containing(bounds.maxX,bounds.maxY,bounds.maxZ))) {
+                seatCells.add(pos.immutable());
+                placementCells.add(pos.immutable());
+                if (placementCells.size()>8192) throw new IllegalArgumentException("Too many seat cells");
+            }
+        }
     }
 
     private void collect(List<SkinPart> parts, List<Node> parents, String owner, Role role,
@@ -144,7 +176,12 @@ public final class VehicleDoorModel {
             chain.add(new Node(id, part));
             var solids=PlayerSolid.read(part);
             if (!solids.isEmpty()) marked.add(new SolidPart(door,List.copyOf(chain),solids));
-            if (doors.isEmpty()) {
+            var cushions = PlayerSolid.read(part,PlayerSolid.SEAT_KEY);
+            if (!cushions.isEmpty()) {
+                var matrix = partPose(chain,null,0,false,OpenVector3f.ZERO).last().pose();
+                for (var cushion : cushions) if (cushion.d()!=null) seatShapes.add(cushion.transform(matrix));
+            }
+            if (doors.isEmpty() && !hasSeats) {
                 collect(part.children(),chain,door,partRole,owners,roles);
                 continue;
             }
@@ -324,6 +361,7 @@ public final class VehicleDoorModel {
             }
         }
         for (var mesh : shell) {
+            if (cells.isEmpty()) break;
             var pose=transform(mesh,0,false,OpenVector3f.ZERO);
             for(var tri : mesh.faces) {
                 var a=point(pose,tri.a); var b=point(pose,tri.b); var c=point(pose,tri.c);
@@ -475,6 +513,13 @@ public final class VehicleDoorModel {
             if (!box.contains(from) && box.clip(from,to).isEmpty()) continue;
             double t = intersect(mesh,item.inverse,from,to);
             if (Double.isFinite(t) && (winner == null || t < winner.t)) winner = new Hit(mesh.door,t,box);
+        }
+        var cushions = seats(rotation);
+        for (int i=0;i<cushions.size();i++) {
+            var seat = cushions.get(i);
+            double t = seat.intersect(from,to);
+            if (Double.isFinite(t) && (winner == null || t < winner.t))
+                winner = new Hit("",t,seat.bounds(),i+1);
         }
         return winner != null && shellVisible(rotation, from, to, winner.t) ? winner : null;
     }

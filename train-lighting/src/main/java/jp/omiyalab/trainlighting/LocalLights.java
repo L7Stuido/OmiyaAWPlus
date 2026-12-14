@@ -95,6 +95,7 @@ public final class LocalLights {
     private record Panel(net.minecraft.world.level.block.entity.BlockEntity entity, Transform transform) {}
     private static final OpticalSources sources = new OpticalSources();
     private static final WorldBlockLights worldSelection=new WorldBlockLights(sources);
+    private static final WorldLightField worldField=new WorldLightField();
     private static int worldCount;
     private static final List<Panel> panels = new ArrayList<>();
     private static final List<Slot> slots = new ArrayList<>();
@@ -127,6 +128,13 @@ public final class LocalLights {
     public static int doorTexture() { update(); return HAS_DOORS ? DoorOcclusion.INSTANCE.poses.texture : 0; }
     public static int doorMeshes() { update(); return HAS_DOORS ? DoorOcclusion.INSTANCE.geometry.texture : 0; }
     public static int doorCount() { update(); return doorShadows ? DoorOcclusion.INSTANCE.count : 0; }
+    public static int sunDoorCount() { update(); return doorShadows && lastLevel!=null ? DoorOcclusion.INSTANCE.sunCount : 0; }
+    public static Vector3f sunDoorMin() { update(); return DoorOcclusion.INSTANCE.sunLo; }
+    public static Vector3f sunDoorMax() { update(); return DoorOcclusion.INSTANCE.sunHi; }
+    public static Matrix4f changedDoorLights() {
+        update();
+        return doorShadows && lastLevel!=null ? DoorOcclusion.INSTANCE.changedLights : ABSENT;
+    }
     public static int glassTexture() { update(); return StainedGlass.INSTANCE.table.texture; }
     public static int glassCount() { update(); return StainedGlass.INSTANCE.count; }
 
@@ -153,11 +161,15 @@ public final class LocalLights {
     public static int bodyTableBase() { update(); return lightTable.bodyTableBase(); }
     public static int lightOwnerBase() { update(); return lightTable.ownerTableBase(); }
     public static Vector3f tableOffset() { update(); return camera.subtract(tableOrigin).toVector3f(); }
+    public static Vector3f fieldCamera() { update(); return worldField.camera(camera); }
+    public static boolean displaySurface() {
+        return GaugeBacklight.activeOnSurface() && PackCoordinates.anchored() && PackCoordinates.staticField;
+    }
 
     private static final class PackCoordinates {
         private static net.irisshaders.iris.shaderpack.programs.ProgramSet last;
         private static boolean supported;
-        private static boolean worldLighting,pointMaps,bodyOcclusion,independentBodies,externalLamps;
+        private static boolean worldLighting,pointMaps,bodyOcclusion,independentBodies,externalLamps,staticField;
 
         static boolean anchored() {
             var pack=net.irisshaders.iris.Iris.getCurrentPack().orElse(null);
@@ -168,6 +180,7 @@ public final class LocalLights {
                 String shader=passes.length>2 && passes[2]!=null ? passes[2].getFragmentSource().orElse("") : "";
                 supported=shader.contains("omiyaTableOffset") && shader.contains("omiyaBodyTableBase");
                 pointMaps=shader.contains("omiyaWorldPoint");
+                staticField=shader.contains("omiyaFieldCamera");
                 bodyOcclusion=shader.contains("omiyaBodyOcclusion");
                 externalLamps=shader.contains("omiyaExternalLamp");
                 var options=pack.getShaderPackOptions();
@@ -189,7 +202,8 @@ public final class LocalLights {
         var mc = Minecraft.getInstance();
         var level = mc.level;
         int frame = SystemTimeUniforms.COUNTER.getAsInt();
-        if (level != lastLevel || frame != lastFrame) {
+        if (level == lastLevel && frame == lastFrame) return;
+        try (var unpack=new LightTextureUpload()) {
             lastFrame = frame;
             camera = mc.gameRenderer.getMainCamera().getPosition();
             boolean useAnchor = level!=null && PackCoordinates.anchored();
@@ -207,6 +221,7 @@ public final class LocalLights {
                 lastLevel = level;
                 lightTable.close();
                 cabinAtlas.close();
+                worldField.close();
                 extraShells.close();
                 fixedLamps.close();
                 StainedGlass.INSTANCE.close();
@@ -248,7 +263,9 @@ public final class LocalLights {
                     cabin.updateModelDoors(doorShadows,independentOwner(cabin.body));
                 }
                 nearby.sort(Comparator.comparingDouble(c -> c.distance));
-                if (anchored && PackCoordinates.worldLighting) collectWorldLights(glass,level);
+                boolean worldEnabled=anchored && PackCoordinates.worldLighting;
+                worldField.update(sources,camera,tick,worldEnabled && PackCoordinates.staticField);
+                if (worldEnabled && !PackCoordinates.staticField) collectWorldLights(glass,level);
                 worldCount=slots.size();
                 for (var block : sources.mountedEntries()) {
                     for (var emitter : block.sample().emitters()) {
@@ -274,7 +291,7 @@ public final class LocalLights {
             lightTable.upload(slots,mountedSlots,bodyFrames.poses,anchored,
                     anchored && PackCoordinates.independentBodies ? lampOwners : null);
             extraShells.update(nearby,slots, camera.subtract(tableOrigin));
-            cabinAtlas.update(nearby);
+            cabinAtlas.update(nearby,worldField);
             if (level != null) StainedGlass.INSTANCE.upload();
             if (HAS_DOORS && doorShadows && level != null) DoorOcclusion.INSTANCE.upload();
         }
@@ -457,7 +474,8 @@ public final class LocalLights {
                 (float)offset.x,(float)offset.y,(float)offset.z,1);
         var owner=external ? null : independentOwner(transform);
         var fixed=fixedLamps.resolve(module,basis,radius,lensRadius,rectangle,nearby,doorShadows,previewRange,
-                PackCoordinates.bodyOcclusion ? transform : null,owner!=null);
+                PackCoordinates.bodyOcclusion ? transform : null,owner!=null,cone,rangeScale);
+        if (doorShadows) DoorOcclusion.INSTANCE.includeChangedLight(offset,radius+lensRadius+.16f,owner);
         // A world fixture may need a receiver-specific trace even with a complete shared map.
         boolean worldTrace=anchored && PackCoordinates.independentBodies && transform==WORLD && fixed.slot()>=0;
         if ((fixed.mode()!=0 || worldTrace) && doorShadows)

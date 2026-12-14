@@ -1,6 +1,8 @@
 package jp.omiyalab.trainlighting.vehicle;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import jp.omiyalab.trainlighting.compat.WorkshopGlowInput;
+import moe.plushie.armourers_workshop.core.block.SkinnableBlock;
 import java.lang.ref.WeakReference;
 import java.util.*;
 import moe.plushie.armourers_workshop.builder.client.gui.advancedbuilder.panel.BuilderDoorPanel;
@@ -46,7 +48,7 @@ public final class VehicleDoorClient {
             collect(skin.parts(),model,list);
             return List.copyOf(list);
         });
-        double now=vehicle.owner.getLevel().getGameTime()+(double)partial;
+        double now=VehicleDoorSync.animationTick(vehicle.owner.getLevel())+(double)partial;
         for(var bone:bones) {
             var spec=model.doors.get(bone.door);
             boolean closing=vehicle.state.closing(bone.door);
@@ -84,9 +86,16 @@ public final class VehicleDoorClient {
         if (!event.isUseItem() || event.getHand()!=net.minecraft.world.InteractionHand.MAIN_HAND || mc.screen!=null
                 || mc.player==null || mc.player.isSpectator()) return;
         if (mc.player.getMainHandItem().isEmpty()) {
+            if (WorkshopGlowInput.matches(mc.player, event.getHand())
+                    && mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult block
+                    && block.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
+                    && mc.level.getBlockState(block.getBlockPos()).getBlock() instanceof SkinnableBlock
+                    && net.neoforged.fml.ModList.get().isLoaded("axiom")) return;
             VehicleDoorTargets.update(mc,1.0f);
             var target=VehicleDoorTargets.vehicle();
             if (target!=null) {
+                var hit=VehicleDoorTargets.hit(target);
+                if (hit!=null && hit.isSeat() && (mc.player.isSecondaryUseActive() || mc.player.isPassenger())) return;
                 PacketDistributor.sendToServer(new VehicleDoorEdit.Manual(target.owner.getBlockPos()));
                 event.setSwingHand(true);
                 event.setCanceled(true);
@@ -111,18 +120,18 @@ public final class VehicleDoorClient {
         var vehicle=PlacedDoors.at(client.level,pos);
         var block=client.level.getBlockEntity(pos);
         var pointed=VehicleDoorTargets.vehicle();
-        if(pointed!=null && pointed!=vehicle) { event.setCanceled(true); return; }
         if(vehicle==null) {
-            // The skin can still be downloading while the vehicle marker is already known.
-            if(block instanceof SkinnableBlockEntity aw && !aw.isParent() && aw.getParent() instanceof PlacedDoors.Holder parent
-                    && parent.omiya$hasDoorCells()) event.setCanceled(true);
+            // Non-door AW cells keep vanilla block highlighting. A missing
+            // placeholder is handled by VehicleDoorTargets.render instead.
             return;
         }
-        event.setCanceled(true);
+        if(pointed!=null && pointed!=vehicle) { event.setCanceled(true); return; }
         var hit=VehicleDoorTargets.hit(vehicle);
         var item=net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(client.player.getMainHandItem().getItem());
         boolean wiring=item.getNamespace().equals("drivebysable") && (item.getPath().equals("cable") || item.getPath().equals("cable_cutter"));
         var anchor=wiring ? vehicle.pickPort(pos,client.player) : null;
+        if (!vehicle.doorCell(pos) && hit==null && anchor==null) return;
+        event.setCanceled(true);
         PoseStack poses=event.getPoseStack();
         var camera=event.getCamera().getPosition();
         if (!(block instanceof SkinnableBlockEntity) && anchor==null) {

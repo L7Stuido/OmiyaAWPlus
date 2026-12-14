@@ -12,6 +12,7 @@ public final class TrainLighting {
             bus.addListener(jp.omiyalab.trainlighting.vehicle.VehicleDoorSync::register);
             net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(jp.omiyalab.trainlighting.vehicle.DoorOverlap::finish);
             bus.addListener(jp.omiyalab.trainlighting.vehicle.VehicleDoorEdit::register);
+            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(jp.omiyalab.trainlighting.vehicle.VehicleSeats::register);
             if (net.neoforged.fml.loading.FMLEnvironment.dist.isClient()) registerDoorHighlight();
         }
         if (mods.isLoaded("armourers_workshop") && mods.isLoaded("drivebysable")) registerDoorCable();

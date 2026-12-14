@@ -213,9 +213,17 @@ public final class VehicleDoorState {
     }
 
     public void restore(CompoundTag data, long now) {
-        poseRevision++;
-        active.clear();
         inputs.clear();
+        applySnapshot(data,now,false);
+    }
+
+    /** A network snapshot can repeat a moving door while reporting a change to another door. */
+    public boolean synchronize(CompoundTag data,long now) {
+        return applySnapshot(data,now,true);
+    }
+
+    private boolean applySnapshot(CompoundTag data,long now,boolean live) {
+        boolean changed=false;
         for (var entry : motions.entrySet()) {
             String id = entry.getKey();
             var motion = entry.getValue();
@@ -233,8 +241,19 @@ public final class VehicleDoorState {
                 case CLOSED -> 0;
                 default -> Math.clamp(progress, 0, 1);
             };
+            if (live && phase==motion.phase) {
+                double current=motion.at(now);
+                // Always keep the local trajectory when a delayed sample is behind it.
+                if (phase==Phase.OPENING && progress<=current+1e-9
+                        || phase==Phase.CLOSING && progress>=current-1e-9
+                        || progress==current) continue;
+            }
             motion.change(phase, progress, now);
+            changed=true;
             if (phase != Phase.OPEN && phase != Phase.CLOSED) active.add(id);
+            else active.remove(id);
         }
+        if (changed || !live) poseRevision++;
+        return changed;
     }
 }

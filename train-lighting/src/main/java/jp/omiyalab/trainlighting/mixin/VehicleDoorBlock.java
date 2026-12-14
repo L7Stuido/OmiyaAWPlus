@@ -2,6 +2,7 @@ package jp.omiyalab.trainlighting.mixin;
 
 import jp.omiyalab.trainlighting.vehicle.PlacedDoors;
 import moe.plushie.armourers_workshop.core.block.SkinnableBlock;
+import moe.plushie.armourers_workshop.core.blockentity.SkinnableBlockEntity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.BlockGetter;
@@ -37,10 +38,20 @@ abstract class VehicleDoorBlock {
         var vehicle=PlacedDoors.at(getter,pos);
         if(vehicle!=null && vehicle.owner==PlacedDoors.IGNORED_OUTLINE.get()) { out.setReturnValue(Shapes.empty()); return; }
         if(vehicle!=null) {
+            if (!vehicle.doorCell(pos)) {
+                out.setReturnValue(Shapes.empty());
+                return;
+            }
             var shape=vehicle.shape(pos,true);
             if (shape!=null && pos.equals(vehicle.owner.getBlockPos()))
                 shape=vehicle.sharedShape(pos,true,vehicle.owner.getShape());
             if(shape!=null) out.setReturnValue(shape);
+            return;
+        }
+        if (omiya$vehiclePart(getter,pos)) {
+            // A vehicle body cell is rendered by AW, but its full placeholder
+            // cube must not hide a block behind the model from the crosshair.
+            out.setReturnValue(Shapes.empty());
         }
     }
 
@@ -62,5 +73,12 @@ abstract class VehicleDoorBlock {
         }
         var vehicle=PlacedDoors.at(getter,pos);
         if(vehicle!=null) {var shape=vehicle.shape(pos,false); if(shape!=null) out.setReturnValue(shape);}
+        else if (omiya$vehiclePart(getter,pos)) out.setReturnValue(Shapes.empty());
+    }
+
+    private static boolean omiya$vehiclePart(BlockGetter getter, BlockPos pos) {
+        if (!(getter.getBlockEntity(pos) instanceof SkinnableBlockEntity block)) return false;
+        var parent = block.getParent();
+        return parent instanceof PlacedDoors.Holder holder && holder.omiya$hasDoorCells();
     }
 }

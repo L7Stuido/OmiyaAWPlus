@@ -13,6 +13,7 @@ final class FixedLampBake {
     static final int SIDE=64;
     private static final int DIRECTIONS=6*SIDE*SIDE;
     private static final float[] directionTable=directions();
+    static float direction(int texel,int axis) { return directionTable[3*(texel%DIRECTIONS)+axis]; }
 
     record Hull(ShellVolume volume,Matrix4f toGrid,LocalLights.Transform body,int renderIndex) {
         Hull(ShellVolume volume,Matrix4f toGrid) { this(volume,toGrid,null,-1); }

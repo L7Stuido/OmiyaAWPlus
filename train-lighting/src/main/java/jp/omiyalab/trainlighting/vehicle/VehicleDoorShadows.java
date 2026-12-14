@@ -161,6 +161,7 @@ public final class VehicleDoorShadows {
                 // A concurrent replacement at this position was registered by omiya$doors().
                 return entry.vehicle == vehicle;
             }
+            if (vehicle.model.doors.isEmpty()) return false;
             var future = meshes.computeIfAbsent(vehicle.model, model -> CompletableFuture
                     .supplyAsync(() -> bake(model), Util.backgroundExecutor()).exceptionally(ex -> {
                         com.mojang.logging.LogUtils.getLogger().warn("Could not build vehicle door shadow meshes",ex);
@@ -185,9 +186,11 @@ public final class VehicleDoorShadows {
             boolean rotated = !rotation.equals(entry.rotation);
             entry.rotation = rotation;
             long revision = vehicle.state.poseRevision();
+            if (backend instanceof jp.omiyalab.trainlighting.DoorOcclusion shadows)
+                shadows.reportSettled(entry.id,!vehicle.state.moving());
             if (!vehicle.state.moving() && entry.lastRevision == revision && !register && !rotated) return false;
             entry.lastRevision = revision;
-            double now = level.getGameTime() + (double)partial;
+            double now = VehicleDoorSync.animationTick(level) + (double)partial;
             for (int i=0; i<parts.size(); i++) {
                 var part = vehicle.model.opticalParts().get(i);
                 double progress = vehicle.state.progress(part.door(), now);

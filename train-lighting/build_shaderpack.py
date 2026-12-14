@@ -75,6 +75,28 @@ MOVING_COLOR = '''{
 SUN = ('float hullTransmission = omiyaSunTransmission(omiyaGrid0,omiyaShell0,worldPos,geoNormal,shadowDirWorld)\n'
        '                                   * omiyaSunTransmission(omiyaGrid1,omiyaShell1,worldPos,geoNormal,shadowDirWorld);')
 SUN_CLAMP = 'shadow = min(shadow, vec3(hullTransmission));'
+DOOR_HISTORY = '''uniform mat4 omiyaChangedDoorLights;
+bool omiyaDoorLightChanged(vec3 p) {
+    for (int i=0;i<4;i++) {
+        vec4 sphere=omiyaChangedDoorLights[i];
+        if (sphere.w<=0.) break;
+        vec3 d=p-sphere.xyz;
+        if (dot(d,d)<=sphere.w*sphere.w) return true;
+    }
+    return false;
+}
+'''
+SUN_DOOR = '''// Omiya animated door sunlight
+            if (omiyaSunDoorCount>0 && omiyaVehicleReceiver && any(greaterThan(shadow,vec3(0.)))) {
+                vec3 start=worldPos+geoNormal*.003;
+                vec3 ray=shadowDirWorld*256.;
+                if (omiyaDoorBounds(start,ray,omiyaSunDoorMin,omiyaSunDoorMax)) {
+#ifdef OMIYA_INDEPENDENT_BODIES
+                    omiyaPathOwnerId=omiyaReceiverOwnerId;
+#endif
+                    shadow=min(shadow,vec3(omiyaDoorTransmission(start,start+ray)));
+                }
+            }'''
 HULL_SHADOW = '''// Omiya sun occlusion begin
             if (omiyaVehicleReceiver && any(greaterThan(shadow, vec3(0.)))) {
                 float hullTransmission = 1.;
@@ -199,6 +221,34 @@ const int colortex7Format = RGBA16UI;
     elif name.startswith('program/voxy/') and 'materialOut.y = min(' not in source:
         # Voxy passes are world geometry. Match the saturation of the original 16-bit target.
         source = re.sub(r'(^\s*materialOut.y = )([^;]+);', r'\1min(\2,65535u);', source, flags=re.M)
+    return source
+
+
+def stabilize_history(name, source):
+    motion = (SHADERS / 'history_motion.glsl').read_text(encoding='utf8')
+    if 'float omiyaHistoryMotion(' in source:
+        require_once(source, motion)
+        return source
+    taa = name.endswith('TemporalAA.frag')
+    pos = 'end' if taa else 'worldPos'
+    start = source.index('bool omiyaIntersects(')
+    end = source.index('}', source.index('bool omiyaReject(', start)) + 1
+    source = source[:start] + DOOR_HISTORY + motion + source[end:]
+    motion_call = f'float omiyaMotion = omiyaHistoryMotion(eye,{pos});\n    '
+    test = 'if(\n#ifndef OMIYA_WORLD_LIGHTING' if taa else 'bool movingHull='
+    source = change(source, test, motion_call + test)
+    source = change(source, f'omiyaReject(omiyaCabin0,omiyaPrevious0,eye,{pos})||omiyaReject(omiyaCabin1,omiyaPrevious1,eye,{pos})',
+                    'omiyaMotion>=1.')
+    if taa:
+        source = change(source, 'vec3 prevData = RGBToYCoCg(temporalData.rgb);',
+                        '''temporalData.a = min(temporalData.a, mix(TAA_MAX_ACCUM_FRAMES,1.,omiyaMotion));
+    vec3 prevData = RGBToYCoCg(temporalData.rgb);''')
+        source = change(source, 'prevData / clipStdDev', 'prevData / max(clipStdDev,vec3(1e-6))')
+    else:
+        source = change(source, 'min(prevDiffuse.a + 1.0, SSILVB_MAX_ACCUM_FRAMES)',
+                        'min(prevDiffuse.a + 1.0, mix(SSILVB_MAX_ACCUM_FRAMES,2.,omiyaMotion))')
+        source = change(source, 'integratedDiffuse = vec4(texelFetch(colortex3,texelPos,0).rgb,1.0);',
+                        'integratedDiffuse = vec4(textureLod(colortex3,currCoord,1.0).rgb,1.0);')
     return source
 
 
@@ -335,6 +385,20 @@ def world_lighting_option(name, data):
         omiyaBodyMaterial(loadMaterialPack(texelPos*2+checkerboardOffset2x2[frameCounter & 3u]).y) &&
 #endif
         (omiyaReject(''').replace('omiyaPrevious1,eye,worldPos);','omiyaPrevious1,eye,worldPos));')
+    if name == 'program/CombineLighting.frag':
+        if 'uniform int omiyaSunDoorCount;' not in source:
+            door_source = (SHADERS / 'door_occlusion.glsl').read_text(encoding='utf-8-sig')
+            door_source = door_source.replace('omiyaDoorCount', 'omiyaSunDoorCount')
+            source = change(source, RECEIVER_IMAGE, door_source + '\nuniform vec3 omiyaSunDoorMin, omiyaSunDoorMax;\n' + RECEIVER_IMAGE)
+        if SUN_DOOR not in source:
+            source = change(source, '// Omiya sun occlusion end', '// Omiya sun occlusion end\n            ' + SUN_DOOR)
+    if name in ('program/post/TemporalAA.frag','program/diffuse/Accumulate.frag') and DOOR_HISTORY not in source:
+        pos = 'end' if 'TemporalAA' in name else 'worldPos'
+        source = change(source, 'bool omiyaReject(', DOOR_HISTORY + 'bool omiyaReject(')
+        source = change(source, '(omiyaReject(omiyaCabin0,omiyaPrevious0,eye,' + pos + ')||',
+                        '(omiyaDoorLightChanged(' + pos + ')||omiyaReject(omiyaCabin0,omiyaPrevious0,eye,' + pos + ')||')
+    if name in ('program/post/TemporalAA.frag','program/diffuse/Accumulate.frag'):
+        source = stabilize_history(name, source)
     return independent_receivers(name, source).encode('utf8')
 
 
@@ -485,6 +549,11 @@ LENS_EMISSION = '''if (materialID > 61000u && materialID <= 61255u) {
             sceneOut += albedo * radiance;
         }'''
 LENS_FILES = ('program/gbuffers/Block.vert', 'program/gbuffers/Entities.vert', 'program/CombineLighting.frag')
+DISPLAY_VERTEX = '''if (gl_MultiTexCoord1.y == 4096.0 && gl_MultiTexCoord1.x == 4352.0) {
+        materialID = 61256u;
+        lightmap = vec2(0.0);
+    }'''
+DISPLAY_COLOR = 'if (materialID == 61256u) sceneOut = albedo * 1.2;'
 
 
 def patch_lens_source(name, source):
@@ -498,6 +567,10 @@ def patch_lens_source(name, source):
     if addition not in source:
         source = change(source, anchor, anchor + '\n    ' + addition)
     require_once(source, addition)
+    display = DISPLAY_COLOR if name == LENS_FILES[2] else DISPLAY_VERTEX
+    if display not in source:
+        source = change(source, addition, addition + '\n    ' + display)
+    require_once(source, display)
     return source
 
 
@@ -555,7 +628,14 @@ def validate_revelation(pack):
         grade = read('program/post/Grade.frag')
         if 'omiyaOutput' in integrate or re.search(r'color\s*\+=\s*texelFetch\(colortex(?:5|10),', grade):
             raise ValueError('Post-TAA receiver light overlay still present')
-        require_once(read('program/post/TemporalAA.frag'), MOVING_COLOR)
+        require_once(read('program/post/TemporalAA.frag'), MOVING_COLOR, 'float omiyaHistoryMotion(')
+        require_once(read('program/diffuse/Accumulate.frag'), 'float omiyaHistoryMotion(')
+        require_once(read('program/CombineLighting.frag'), DISPLAY_COLOR)
+        for path in LENS_FILES[:2]:
+            require_once(read(path), DISPLAY_VERTEX)
+        require_once(read('program/post/TemporalAA.frag'), DOOR_HISTORY, 'omiyaDoorLightChanged(end)')
+        require_once(read('program/diffuse/Accumulate.frag'), DOOR_HISTORY, 'omiyaDoorLightChanged(worldPos)')
+        require_once(read('program/CombineLighting.frag'), SUN_DOOR, 'uniform int omiyaSunDoorCount;')
         require_once(read('shaders.properties'), 'image.omiyaReceiverImg = omiyaReceiverTex ',
                      'customTexture.omiyaWindowsTex = texture/omiya_windows.bin ')
         if z.getinfo(ROOT + 'texture/omiya_windows.bin').file_size != 128 * 18 * 144 * 3:

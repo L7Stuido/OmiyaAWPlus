@@ -16,14 +16,20 @@ import java.util.LinkedHashMap;
 import java.util.List;
 
 /** Shared source meshes stay on the GPU while only the camera-relative poses move. */
-final class DoorOcclusion implements Backend {
+public final class DoorOcclusion implements Backend {
     static final DoorOcclusion INSTANCE = new DoorOcclusion();
     final DoorTable poses = new DoorTable(), geometry = new DoorTable();
     private final LinkedHashMap<Instance, Door> doors = new LinkedHashMap<>();
     private final IdentityHashMap<Mesh, Shape> shapes = new IdentityHashMap<>();
     private final ArrayList<Door> active = new ArrayList<>();
+    private final ArrayList<Door> changedDoors = new ArrayList<>();
+    final Matrix4f changedLights = new Matrix4f().zero();
+    private final org.joml.Vector4f[] regions = new org.joml.Vector4f[4];
+    private int regionCount;
+    private long frame;
     private boolean meshesDirty = true;
-    int count;
+    int count, sunCount;
+    final Vector3f sunLo=new Vector3f(), sunHi=new Vector3f();
 
     private static final class Bounds {
         final Vector3f lo = new Vector3f(), hi = new Vector3f();
@@ -45,10 +51,12 @@ final class DoorOcclusion implements Backend {
         final Mesh mesh;
         final Bounds bounds=new Bounds();
         final DoorMeshIndex index;
+        final DoorShadowGrid shadowGrid;
         int address, branchCount;
         Shape(Mesh mesh) {
             this.mesh=mesh;
             index=new DoorMeshIndex(mesh);
+            shadowGrid=DoorShadowGrid.build(index);
             for (var f:mesh.faces()) {
                 bounds.include(f.a()); bounds.include(f.b()); bounds.include(f.c()); bounds.include(f.d());
             }
@@ -60,6 +68,9 @@ final class DoorOcclusion implements Backend {
         final Matrix4f local=new Matrix4f(), inverse=new Matrix4f();
         final Bounds bounds=new Bounds();
         boolean visible;
+        boolean positioned;
+        int changedFrames;
+        final Matrix4f oldLocal = new Matrix4f();
         Node(Shape shape) { this.shape=shape; }
     }
     private static final class Door {
@@ -67,6 +78,9 @@ final class DoorOcclusion implements Backend {
         final Matrix4d root=new Matrix4d();
         final List<Node> nodes=new ArrayList<>();
         final Bounds bounds=new Bounds();
+        final Bounds changedBounds=new Bounds();
+        boolean settled, tracked;
+        long settledFrame = -1;
         int visibleNodes;
         boolean illuminated;
     }
@@ -90,7 +104,28 @@ final class DoorOcclusion implements Backend {
         meshesDirty=true;
     }
     @Override public void updateNode(Instance id,int i,Matrix4fc matrix) {
-        doors.get(id).nodes.get(i).local.set(matrix);
+        var node=doors.get(id).nodes.get(i);
+        if (node.positioned && !node.local.equals(matrix,.000001f)) {
+            node.oldLocal.set(node.local);
+            // The diffuse pass samples all four checkerboard phases.
+            node.changedFrames=4;
+        }
+        node.positioned=true;
+        node.local.set(matrix);
+    }
+    public void reportSettled(Instance id,boolean settled) {
+        var door=doors.get(id);
+        if (door.tracked && !door.settled && settled) door.settledFrame=frame+1;
+        door.tracked=true;
+        door.settled=settled;
+    }
+    boolean justSettled(List<FieldPose> nearby) {
+        boolean ended=false;
+        for (var part:nearby) {
+            if (!(part.door instanceof Door door) || !door.settled) return false;
+            ended |= door.settledFrame==frame;
+        }
+        return ended;
     }
     @Override public void updateRoot(Instance id,Matrix4dc matrix) { doors.get(id).root.set(matrix); }
     @Override public void release(Instance id) {
@@ -100,10 +135,18 @@ final class DoorOcclusion implements Backend {
 
     void prepare(Vec3 camera) {
         install();
+        frame++;
         active.clear();
+        changedDoors.clear();
+        changedLights.zero();
+        regionCount=0;
         Matrix4d offset=new Matrix4d(), combined=new Matrix4d();
+        var oldPose=new Matrix4f();
+        var oldLo=new Vector3f();
+        var oldHi=new Vector3f();
         for (Door door:doors.values()) {
             door.bounds.clear();
+            door.changedBounds.clear();
             door.illuminated=false;
             door.visibleNodes=0;
             offset.set(door.root);
@@ -116,13 +159,55 @@ final class DoorOcclusion implements Backend {
                 node.inverse.set(combined);
                 if (Math.abs(node.inverse.determinant3x3()) < 1e-12f) { node.visible=false; continue; }
                 node.inverse.transformAab(bounds.lo,bounds.hi,node.bounds.lo,node.bounds.hi);
+                if (node.changedFrames>0) {
+                    oldPose.set(combined.set(offset).mul(node.oldLocal));
+                    oldPose.transformAab(bounds.lo,bounds.hi,oldLo,oldHi);
+                    door.changedBounds.lo.min(oldLo).min(node.bounds.lo);
+                    door.changedBounds.hi.max(oldHi).max(node.bounds.hi);
+                    node.changedFrames--;
+                }
                 node.inverse.invertAffine();
                 door.bounds.lo.min(node.bounds.lo);
                 door.bounds.hi.max(node.bounds.hi);
                 door.visibleNodes++;
             }
             if (door.visibleNodes>0) active.add(door);
+            if (door.changedBounds.lo.x<=door.changedBounds.hi.x) changedDoors.add(door);
         }
+    }
+    void includeChangedLight(Vec3 center,float radius,LocalLights.Transform owner) {
+        for (var door:changedDoors) {
+            if (owner!=null && door.body!=null && !door.body.equals(owner.bodyId())) continue;
+            if (door.changedBounds.touches(center.x,center.y,center.z,radius)) {
+                includeRegion((float)center.x,(float)center.y,(float)center.z,radius);
+                return;
+            }
+        }
+    }
+    private void includeRegion(float x,float y,float z,float radius) {
+        int nearest=0;
+        float leastGrowth=Float.POSITIVE_INFINITY;
+        for (int i=0;i<regionCount;i++) {
+            var r=regions[i];
+            float growth=Vector3f.length(x-r.x,y-r.y,z-r.z)+radius-r.w;
+            if (growth<=0) return;
+            if (growth<leastGrowth) { nearest=i; leastGrowth=growth; }
+        }
+        if (regionCount<regions.length) {
+            nearest=regionCount++;
+            if (regions[nearest]==null) regions[nearest]=new org.joml.Vector4f();
+            regions[nearest].set(x,y,z,radius);
+        } else {
+            // Combine the nearest spheres conservatively when many fixtures change at once.
+            var r=regions[nearest];
+            float distance=Vector3f.length(x-r.x,y-r.y,z-r.z);
+            if (radius>=distance+r.w) r.set(x,y,z,radius);
+            else {
+                float growth=.5f*leastGrowth, t=growth/distance;
+                r.set(r.x+t*(x-r.x),r.y+t*(y-r.y),r.z+t*(z-r.z),r.w+growth);
+            }
+        }
+        changedLights.setColumn(nearest,regions[nearest]);
     }
     // Marks all illuminated doors. A light with no doors in reach can stay in the baked field.
     void selectWorldLights(WorldBlockLights lights) {
@@ -281,26 +366,44 @@ final class DoorOcclusion implements Backend {
             shape.address=geometry.texels();
             shape.branchCount=shape.index.branches.size();
             int triangleStart=shape.address+3*shape.branchCount;
+            int grid=shape.shadowGrid==null ? 0 : triangleStart+4*shape.index.triangles.length;
             for (var branch:shape.index.branches) {
                 geometry.vec(branch.lo.x,branch.lo.y,branch.lo.z,branch.end);
                 geometry.vec(branch.hi.x,branch.hi.y,branch.hi.z,branch.count);
-                geometry.put(triangleStart+4*branch.first,0,0,0);
+                geometry.put(triangleStart+4*branch.first,grid,shape.shadowGrid!=null && shape.shadowGrid.solidBox ? 1 : 0,0);
             }
             for (var tri:shape.index.triangles)
                 triangle(tri.a(),tri.b(),tri.c(),materialIDs.get(tri.material()));
+            if (shape.shadowGrid!=null) shape.shadowGrid.store(geometry,triangleStart);
         }
         geometry.upload();
         meshesDirty=false;
     }
     void upload() {
         if (meshesDirty) rebuildMeshes();
-        int previousCount=count;
+        int previousCount=sunCount;
         count=0;
         poses.clear();
         float[] matrix=new float[16];
+        sunLo.set(Float.POSITIVE_INFINITY);
+        sunHi.set(Float.NEGATIVE_INFINITY);
         for (var door:active) {
             if (!door.illuminated) continue;
             count++;
+            writeDoor(door,matrix);
+        }
+        // Local lights use the original prefix. Unlit integrated doors still cast daylight shadows.
+        sunCount=count;
+        for (var door:active) {
+            if (door.illuminated || !door.tracked) continue;
+            sunCount++;
+            writeDoor(door,matrix);
+        }
+        if (sunCount>0 || previousCount>0 || poses.texture==0) poses.upload();
+    }
+    private void writeDoor(Door door,float[] matrix) {
+            sunLo.min(door.bounds.lo);
+            sunHi.max(door.bounds.hi);
             writeBounds(door.bounds,door.visibleNodes,OcclusionBodies.id(door.body));
             for (var node:door.nodes) {
                 if (!node.visible) continue;
@@ -309,8 +412,6 @@ final class DoorOcclusion implements Backend {
                 for (int i=0;i<16;i+=4)
                     poses.vec(matrix[i],matrix[i+1],matrix[i+2],Float.floatToRawIntBits(matrix[i+3]));
             }
-        }
-        if (count>0 || previousCount>0 || poses.texture==0) poses.upload();
     }
     private void writeBounds(Bounds b,int first,int second) {
         poses.vec(b.lo.x,b.lo.y,b.lo.z,first);
@@ -319,7 +420,7 @@ final class DoorOcclusion implements Backend {
     void closeTextures() {
         geometry.close();
         poses.close();
-        count=0;
+        count=sunCount=0;
         active.clear();
         meshesDirty=true;
     }

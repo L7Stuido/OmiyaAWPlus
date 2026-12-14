@@ -21,6 +21,8 @@ import org.lwjgl.system.MemoryUtil;
 final class ShellVolume {
     private record Vertex(float x,float y,float z,float u,float v) {}
     private record Triangle(Vertex a,Vertex b,Vertex c,SkinTextureData image,int alpha,Vector3f normal) {}
+    record Panel(int axis,Vector3f lo,Vector3f hi,double area) {}
+    List<Panel> lightPanels=List.of();
     private final Vector3f origin, extent;
     private final int nx,ny,nz;
     private final float rate;
@@ -68,6 +70,7 @@ final class ShellVolume {
         collect(skin.parts(),pose,named,moving,triangles,lo,hi);
         if(triangles.isEmpty()) return null;
         var volume=new ShellVolume(lo,hi,dzMount);
+        volume.lightPanels=lightPanels(triangles);
         var images=new IdentityHashMap<SkinTextureData,BufferedImage>();
         var materials=new IdentityHashMap<SkinTextureData,Emission>();
         var inverse=volume.fieldToBlock.invert(new Matrix4f());
@@ -137,6 +140,26 @@ final class ShellVolume {
             else previous=next;
         }
         pose.popPose();
+    }
+
+    private static List<Panel> lightPanels(List<Triangle> triangles) {
+        var panels=new HashMap<Long,Panel>();
+        for (var t:triangles) {
+            var a=new Vector3f(t.a.x,t.a.y,t.a.z);
+            var b=new Vector3f(t.b.x,t.b.y,t.b.z);
+            var c=new Vector3f(t.c.x,t.c.y,t.c.z);
+            var lo=new Vector3f(a).min(b).min(c);
+            var hi=new Vector3f(a).max(b).max(c);
+            int axis=new Vector3f(hi).sub(lo).minComponent();
+            if (hi.get(axis)-lo.get(axis)>.0001f) continue;
+            double area=.5*b.sub(a).cross(c.sub(a)).length();
+            if (area<.0001) continue;
+            long key=((long)Math.round(lo.get(axis)*4096)<<2)|axis;
+            var p=panels.get(key);
+            if (p!=null) { lo.min(p.lo); hi.max(p.hi); area+=p.area; }
+            panels.put(key,new Panel(axis,lo,hi,area));
+        }
+        return panels.values().stream().sorted(Comparator.comparingDouble(Panel::area).reversed()).limit(96).toList();
     }
 
     private static int pixel(BufferedImage image,float u,float v) {
