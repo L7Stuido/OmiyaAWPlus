@@ -14,14 +14,24 @@ public class SkinMeshFace extends SkinGeometryFace {
     protected SkinGeometryType type;
     protected SkinGeometryOptions options;
     protected List<SkinGeometryVertex> vertices;
+    private final int cabinLight;
 
     public SkinMeshFace(int id, SkinGeometryType type, SkinGeometryOptions options, OpenTransform3f transform, SkinTexturePos texturePos, List<SkinGeometryVertex> vertices) {
+        this(id, type, options, transform, texturePos, vertices, 0);
+    }
+
+    public SkinMeshFace(int id, SkinGeometryType type, SkinGeometryOptions options, OpenTransform3f transform, SkinTexturePos texturePos, List<SkinGeometryVertex> vertices, int cabinLight) {
+        this.cabinLight = cabinLight;
         this.id = id;
         this.type = type;
         this.options = options;
         this.transform = transform;
         this.texturePos = texturePos;
         this.vertices = vertices;
+    }
+
+    public int cabinLight() {
+        return cabinLight;
     }
 
     @Override

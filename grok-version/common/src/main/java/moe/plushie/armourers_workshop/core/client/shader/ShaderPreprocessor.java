@@ -198,6 +198,24 @@ public class ShaderPreprocessor {
             builder.append("void aw_main_pre() {\n");
             builder.append("  if ((aw_MatrixFlags & 0x01) != 0) {\n");
             builder.append("    ", initializer2, ";\n");
+            if (source.contains("omiyaClimate") && variables.contains("aw_UV2") && source.contains("iris_UV2")) {
+                builder.append("    aw_UV2 |= (iris_UV2 & ivec2(0x7f00));\n");
+                // REV can bypass native block light. Reuse its logarithmic lens radiance
+                // without changing the UVs used for snow, dust or sky lighting.
+                if (source.contains("omiyaLensCode") && source.contains("materialID")) {
+                    source = source.replaceFirst("(uint\\s+omiyaLensCode\\s*=[^;]+;)", """
+                            $1
+                            if ((aw_MatrixFlags & 0x100001) == 0x100001) {
+                                int cabin = iris_UV2.x & 255;
+                                if (cabin > 0 && cabin < 240) {
+                                    float fraction = float(cabin) / 239.0;
+                                    float radiance = 6.0 * fraction * fraction;
+                                    materialID = 61000u + uint(round(log2(1.0 + radiance) * (255.0 / log2(1201.0))));
+                                }
+                            }
+                            """);
+                }
+            }
             builder.append("    ", scripts, "\n");
             builder.append("  } else {\n");
             builder.append("    ", initializer1, ";\n");

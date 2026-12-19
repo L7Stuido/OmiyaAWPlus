@@ -20,7 +20,7 @@ public class SkinRenderer {
         return render(skin, scheme, armature, context, false);
     }
 
-    public static int render(BakedSkin skin, SkinPaintScheme scheme, BakedArmature armature, ConcurrentRenderingContext context, boolean forceImmediateFloat) {
+    public static int render(BakedSkin skin, SkinPaintScheme scheme, BakedArmature armature, ConcurrentRenderingContext context, boolean placedBlock) {
         var poseStack = context.ctm();
         for (var part : skin.parts()) {
             var jointTransform = armature.transformByPart(part);
@@ -30,9 +30,8 @@ public class SkinRenderer {
             poseStack.pushPose();
             jointTransform.apply(poseStack);
             part.transform().apply(poseStack);
-            var forceImmediateRendering = forceImmediateFloat && part.type() == SkinPartTypes.ADVANCED_FLOAT;
-            context.draw(SkinPartElement.newInstance(part, skin, scheme, context, forceImmediateRendering));
-            renderChild(part, skin, scheme, part.isVisible(), forceImmediateFloat, forceImmediateRendering, context);
+            context.draw(SkinPartElement.newInstance(part, skin, scheme, context, placedBlock));
+            renderChild(part, skin, scheme, part.isVisible(), placedBlock, context);
             renderDebugger(part, skin, part.isVisible(), context);
             poseStack.popPose();
         }
@@ -49,14 +48,13 @@ public class SkinRenderer {
         return getRenderCount(skin);
     }
 
-    private static void renderChild(BakedSkinPart parentPart, BakedSkin skin, SkinPaintScheme scheme, boolean isVisible, boolean forceImmediateFloat, boolean parentForceImmediateRendering, ConcurrentRenderingContext context) {
+    private static void renderChild(BakedSkinPart parentPart, BakedSkin skin, SkinPaintScheme scheme, boolean isVisible, boolean placedBlock, ConcurrentRenderingContext context) {
         var poseStack = context.ctm();
         for (var part : parentPart.children()) {
             poseStack.pushPose();
             part.transform().apply(poseStack);
-            var forceImmediateRendering = parentForceImmediateRendering || (forceImmediateFloat && part.type() == SkinPartTypes.ADVANCED_FLOAT);
-            context.draw(SkinPartElement.newInstance(part, skin, scheme, context, forceImmediateRendering));
-            renderChild(part, skin, scheme, isVisible, forceImmediateFloat, forceImmediateRendering, context);
+            context.draw(SkinPartElement.newInstance(part, skin, scheme, context, placedBlock));
+            renderChild(part, skin, scheme, isVisible, placedBlock, context);
             renderDebugger(part, skin, isVisible, context);
             poseStack.popPose();
         }

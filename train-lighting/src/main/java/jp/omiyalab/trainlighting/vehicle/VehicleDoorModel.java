@@ -43,6 +43,21 @@ public final class VehicleDoorModel {
     private final boolean hasSeats;
 
     public boolean hasSeats() { return hasSeats; }
+    public int seatCount() { return seats(OpenVector3f.ZERO).size(); }
+
+    /** CabinPlan uses sixteenths from the top centre, seat cubes use the block centre. */
+    public int driverSeat(double x, double y, double z) {
+        var target = new net.minecraft.world.phys.Vec3(x / 16, .5 + y / 16, z / 16);
+        var cushions = seats(OpenVector3f.ZERO);
+        int match = 0;
+        for (int i = 0; i < cushions.size(); i++) {
+            if (cushions.get(i).top().distanceToSqr(target) > .25 * .25) continue;
+            if (match != 0) throw new IllegalArgumentException("驾驶位附近有多个座面");
+            match = i + 1;
+        }
+        if (match == 0) throw new IllegalArgumentException("驾驶位与模型座面相距超过 4 BB，请检查乘务坐标");
+        return match;
+    }
 
     List<SeatCube> seats(OpenVector3f rotation) {
         if (!hasSeats) return List.of();
@@ -435,12 +450,21 @@ public final class VehicleDoorModel {
     }
 
     List<Mesh> opticalParts() { return targets; }
+    List<Mesh> shellParts() { return shell; }
 
     OpenPoseStack transform(Mesh mesh, double progress, boolean closing, OpenVector3f rotation) {
         return partPose(mesh.chain,doors.get(mesh.door),progress,closing,rotation);
     }
 
-    private OpenPoseStack partPose(List<Node> chain,Spec spec,double progress,boolean closing,OpenVector3f rotation) {
+    static OpenPoseStack restPose(List<Node> chain) {
+        var pose = new OpenPoseStack();
+        pose.scale(-1f/16,-1f/16,1f/16);
+        for (var node : chain) node.part.transform().apply(pose);
+        return pose;
+    }
+
+    OpenPoseStack partPose(List<Node> chain,Spec spec,double progress,boolean closing,OpenVector3f rotation) {
+        if (spec == null && rotation.equals(OpenVector3f.ZERO)) return restPose(chain);
         var pose = new OpenPoseStack();
         pose.rotate(new OpenQuaternionf(rotation.x(),rotation.y(),rotation.z(),true));
         pose.scale(-1f/16,-1f/16,1f/16);

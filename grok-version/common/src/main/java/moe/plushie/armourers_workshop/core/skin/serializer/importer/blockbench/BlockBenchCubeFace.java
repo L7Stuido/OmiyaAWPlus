@@ -6,6 +6,7 @@ public class BlockBenchCubeFace {
 
     private final int textureId;
     private final int rotation;
+    int cabinLight;
     private final OpenRectangle2f rect;
 
     public BlockBenchCubeFace(int textureId, int rotation, OpenRectangle2f rect) {

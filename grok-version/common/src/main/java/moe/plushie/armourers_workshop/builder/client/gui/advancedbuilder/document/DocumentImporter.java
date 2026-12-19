@@ -48,6 +48,18 @@ public class DocumentImporter {
         //this.boneMapper = DocumentBoneMapper.of(SkinTypes.ADVANCED);
     }
 
+    /** Import a vehicle without altering the open builder document. */
+    public Skin readVehicle(java.nio.file.Path projectRoot) throws IOException {
+        var imported = apply(readSkinFromReader(new BlockBenchPackReader(inputFile,projectRoot)));
+        var builder = new Skin.Builder(SkinTypes.BLOCK);
+        builder.settings(imported.settings());
+        builder.properties(imported.properties());
+        builder.parts(imported.parts());
+        builder.animations(imported.animations());
+        builder.version(SkinSerializer.Versions.LATEST);
+        return builder.build();
+    }
+
     public boolean isAdaptMode() {
         return isAdaptMode;
     }

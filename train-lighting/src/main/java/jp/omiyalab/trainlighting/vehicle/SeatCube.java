@@ -6,7 +6,8 @@ import net.minecraft.world.phys.Vec3;
 
 /** A cushion in anchor-relative block units. Inverse basis keeps picking exact on rotated cushions. */
 record SeatCube(Vec3 top, AABB bounds, Vec3 origin, Vec3 x, Vec3 y, Vec3 z) {
-    private static final AABB UNIT = new AABB(0,0,0,1,1,1);
+    // Upholstery and covers can extend past the physical pad by half a BB pixel.
+    private static final double COVER = .5 / 16;
 
     static SeatCube from(PlayerSolid box) {
         Vec3 a = box.a();
@@ -28,11 +29,14 @@ record SeatCube(Vec3 top, AABB bounds, Vec3 origin, Vec3 x, Vec3 y, Vec3 z) {
     }
 
     double intersect(Vec3 from, Vec3 to) {
-        if (!bounds.contains(from) && bounds.clip(from,to).isEmpty()) return Double.POSITIVE_INFINITY;
+        var broad = bounds.inflate(COVER * Math.sqrt(3));
+        if (!broad.contains(from) && broad.clip(from,to).isEmpty()) return Double.POSITIVE_INFINITY;
+        double dx = COVER * x.length(), dy = COVER * y.length(), dz = COVER * z.length();
+        var cover = new AABB(-dx,-dy,-dz,1+dx,1+dy,1+dz);
         Vec3 start = local(from);
-        if (UNIT.contains(start)) return 0;
+        if (cover.contains(start)) return 0;
         Vec3 end = local(to);
-        Vec3 contact = UNIT.clip(start,end).orElse(null);
+        Vec3 contact = cover.clip(start,end).orElse(null);
         if (contact == null) return Double.POSITIVE_INFINITY;
         return Math.sqrt(start.distanceToSqr(contact)/start.distanceToSqr(end));
     }

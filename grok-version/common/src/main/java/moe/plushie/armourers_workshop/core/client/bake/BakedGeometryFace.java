@@ -17,8 +17,10 @@ import moe.plushie.armourers_workshop.core.skin.geometry.SkinGeometryType;
 import moe.plushie.armourers_workshop.core.skin.geometry.SkinGeometryTypes;
 import moe.plushie.armourers_workshop.core.skin.geometry.SkinGeometryVertex;
 import moe.plushie.armourers_workshop.core.skin.geometry.cube.SkinCubeVertex;
+import moe.plushie.armourers_workshop.core.skin.part.SkinPart;
 import moe.plushie.armourers_workshop.core.skin.part.SkinPartType;
 import moe.plushie.armourers_workshop.core.skin.texture.PlayerSkin;
+import moe.plushie.armourers_workshop.core.skin.geometry.mesh.SkinMeshFace;
 import moe.plushie.armourers_workshop.core.skin.texture.SkinPaintColor;
 import moe.plushie.armourers_workshop.core.skin.texture.SkinPaintScheme;
 import moe.plushie.armourers_workshop.core.skin.texture.SkinPaintType;
@@ -41,6 +43,11 @@ public class BakedGeometryFace {
     private final Collection<IRenderType> renderTypeVariants;
 
     private final float priority;
+    // Only precompiled, non-emissive faces can reuse the two unused high bytes of the baked lightmap.
+    public static java.util.function.ToIntFunction<SkinGeometryFace> weatherMask = face -> 0;
+    public static java.util.function.ToIntBiFunction<SkinPart, SkinGeometryFace> partMask =
+            (part, face) -> weatherMask.applyAsInt(face);
+    private final int surface;
     private final ITransform3f transform;
 
     private final List<? extends SkinGeometryVertex> vertices;
@@ -49,6 +56,12 @@ public class BakedGeometryFace {
     private final SkinTexturePos defaultTexturePos;
 
     public BakedGeometryFace(SkinGeometryFace geometryFace) {
+        this(null, geometryFace);
+    }
+
+    public BakedGeometryFace(SkinPart part, SkinGeometryFace geometryFace) {
+        int mask = partMask.applyAsInt(part, geometryFace);
+        this.surface = geometryFace instanceof SkinMeshFace mesh ? (mask & ~255) | mesh.cabinLight() : mask;
         this.priority = geometryFace.priority();
         this.transform = geometryFace.transform();
         this.vertices = triangulation(geometryFace.vertices(), geometryFace.type());
@@ -91,6 +104,14 @@ public class BakedGeometryFace {
         var g = resolvedColor.green();
         var b = resolvedColor.blue();
         var a = vertexColor.alpha();
+        if (surface != 0 && lightmap == 0xf000f0
+                && builder instanceof moe.plushie.armourers_workshop.core.client.buffer.BufferBuilder compiled
+                && !compiled.renderType().isEmissive()) {
+            // The non-emissive lightmap matrix replaces the low bytes at draw time.
+            // Keep a baked cabin value in U until the REV vertex preprocessor reads it.
+            if ((surface & 255)!=0) lightmap &= ~255;
+            lightmap |= surface;
+        }
 
         for (var vertex : vertices) {
             var position = vertex.position();

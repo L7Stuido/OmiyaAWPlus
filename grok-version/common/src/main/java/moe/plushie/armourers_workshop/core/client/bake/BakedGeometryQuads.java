@@ -17,6 +17,8 @@ import moe.plushie.armourers_workshop.core.skin.geometry.SkinGeometryOptions;
 import moe.plushie.armourers_workshop.core.skin.geometry.SkinGeometryTypes;
 import moe.plushie.armourers_workshop.core.skin.geometry.cube.SkinCubeFace;
 import moe.plushie.armourers_workshop.core.skin.geometry.cube.SkinCubeFaceCuller;
+import moe.plushie.armourers_workshop.core.skin.geometry.mesh.SkinMeshFace;
+import moe.plushie.armourers_workshop.core.client.texture.SmartTexture;
 import moe.plushie.armourers_workshop.core.skin.part.SkinPart;
 import moe.plushie.armourers_workshop.core.skin.part.SkinPartTransform;
 import moe.plushie.armourers_workshop.core.skin.part.SkinPartType;
@@ -66,7 +68,7 @@ public class BakedGeometryQuads {
                 newShape = OpenVoxelShape.box(fixedBounds);
             }
             var newQuads = new BakedGeometryQuads(newShape, new ColorDescriptor(), result.usedCounter());
-            newQuads.loadFaces(result.faces());
+            newQuads.loadFaces(part, result.faces());
             quads.add(result.partType(), newTransform, newQuads);
         });
         return quads;
@@ -82,7 +84,7 @@ public class BakedGeometryQuads {
             var bounds = new OpenRectangle3i(shape.bounds());
             SkinCubeFaceCuller.cullFaces2(data, bounds, SkinPartTypes.BLOCK).forEach(result -> {
                 var quads = new BakedGeometryQuads(shape, new ColorDescriptor(), result.usedCounter());
-                quads.loadFaces(result.faces());
+                quads.loadFaces(null, result.faces());
                 allQuads.add(result.partType(), transform, quads);
             });
         });
@@ -112,7 +114,7 @@ public class BakedGeometryQuads {
             if (!faces.isEmpty()) {
                 var bounds = new OpenRectangle3f(origin.x(), origin.y(), origin.z(), box.width(), box.height(), box.depth());
                 var quads = new BakedGeometryQuads(OpenVoxelShape.box(bounds), new ColorDescriptor(), new SkinUsedCounter());
-                quads.loadFaces(faces);
+                quads.loadFaces(null, faces);
                 allQuads.add(parType, OpenTransform3f.IDENTITY, quads);
             }
         });
@@ -170,16 +172,49 @@ public class BakedGeometryQuads {
 //        });
 //    }
 
-    private void loadFaces(Collection<? extends SkinGeometryFace> geometryFaces) {
+    private record Corner(float x, float y, float z, float u, float v) {}
+    private record Pane(IRenderType material, ITransform transform, java.util.Set<Corner> corners) {
+        static Pane of(SkinMeshFace face, IRenderType material) {
+            var corners = new java.util.HashSet<Corner>();
+            for (var vertex : face.vertices()) {
+                var pos = vertex.position();
+                var uv = vertex.textureCoords();
+                corners.add(new Corner(pos.x(),pos.y(),pos.z(),uv.x(),uv.y()));
+            }
+            return new Pane(material,face.transform(),corners);
+        }
+    }
+
+    private static boolean windowPart(SkinPart part) {
+        if (part == null) return false;
+        String name = java.util.Objects.toString(part.name(),"").toLowerCase(java.util.Locale.ROOT);
+        if (name.contains("窗") || name.contains("玻璃") || name.contains("风挡") || name.contains("门")
+                || name.contains("glass") || name.contains("window") || name.contains("glazing")) return true;
+        return part.properties().get("omiya:surface_names") instanceof List<?> names
+                && names.stream().anyMatch(value -> value instanceof String s && s.contains("玻璃"));
+    }
+
+    private void loadFaces(SkinPart part, Collection<? extends SkinGeometryFace> geometryFaces) {
+        // MESH already draws both sides. A reversed copy of the same pane would
+        // multiply transmission twice. Keep different UVs, offsets and moving parts.
+        var panes = windowPart(part) ? new java.util.HashSet<Pane>() : null;
+        var cubeSides = new java.util.IdentityHashMap<Object, Integer>();
+        if (panes != null) {
+            for (var face : geometryFaces) {
+                if (face instanceof SkinCubeFace cube && cube.isVisible() && cube.texturePos() != null && cube.texturePos().data() != null) {
+                    cubeSides.merge(cube.boundingBox(), 1 << cube.direction().ordinal(), (a, b) -> a | b);
+                }
+            }
+        }
         for (var geometryFace : geometryFaces) {
             if (!geometryFace.isVisible()) {
                 continue;
             }
-            var bakedFace = new BakedGeometryFace(geometryFace);
-            addSplitFace(bakedFace.renderType(), bakedFace);
-            if (bakedFace.renderTypeVariants() != null) {
-                bakedFace.renderTypeVariants().forEach(renderType -> addSplitFace(renderType, bakedFace));
-            }
+            var bakedFace = new BakedGeometryFace(part, geometryFace);
+            boolean paired = geometryFace instanceof SkinCubeFace cube &&
+                    (cubeSides.getOrDefault(cube.boundingBox(), 0) & (1 << cube.direction().opposite().ordinal())) != 0;
+            addLayer(panes, paired, geometryFace, bakedFace.renderType(), bakedFace);
+            for (var variant : bakedFace.renderTypeVariants()) addLayer(panes, paired, geometryFace, variant, bakedFace);
             if (bakedFace.defaultColor() != null) {
                 colorInfo.add(bakedFace.defaultColor());
             }
@@ -196,7 +231,19 @@ public class BakedGeometryQuads {
 //        }));
 //    }
 
-    private void addSplitFace(IRenderType renderType, BakedGeometryFace bakedFace) {
+    private void addLayer(java.util.Set<Pane> panes, boolean paired, SkinGeometryFace geometry, IRenderType renderType, BakedGeometryFace bakedFace) {
+        // Mixed atlas faces have a cutout base and a separate translucent variant.
+        if (panes != null && renderType.isTranslucent() && !renderType.isEmissive()) {
+            var texture = SmartTexture.of(renderType);
+            if (texture != null && geometry instanceof SkinMeshFace mesh && mesh.type() == SkinGeometryTypes.MESH) {
+                if (!panes.add(Pane.of(mesh, renderType))) return;
+                renderType = texture.windowMesh();
+            } else if (texture != null && (geometry.type() == SkinGeometryTypes.CUBE
+                    || geometry.type() == SkinGeometryTypes.CUBE_CULL)) {
+                // A closed pane has two skins. A one-face pane still needs two-sided viewing.
+                renderType = texture.windowCube(paired || geometry.type() == SkinGeometryTypes.CUBE_CULL);
+            }
+        }
         splitFaces.computeIfAbsent(renderType, CompressedList::new).add(bakedFace);
     }
 

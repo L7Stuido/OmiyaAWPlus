@@ -82,7 +82,8 @@ public final class DoorAssetSync {
 
         private Assembly(String hash, int total) {
             this.hash = hash;
-            this.total = Math.max(1, Math.min(256, total));
+            int limit = jp.omiyalab.omiyadoors.animation.ModelPayload.MAX_COMPRESSED_BYTES;
+            this.total = Math.clamp(total, 1, Math.ceilDiv(limit, CHUNK_BYTES));
             this.chunks = new ArrayList<>(java.util.Collections.nCopies(this.total, null));
         }
 

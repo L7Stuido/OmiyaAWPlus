@@ -61,6 +61,11 @@ public class AdvancedRightCardPanel extends UIView implements TreeViewDelegate {
 
     private final DrawerToolbar rightToolbar = new DrawerToolbar(new CGRect(0, 0, 200, 480));
     private final UIButton doorEditorButton = new UIButton(CGRect.ZERO);
+    public static java.util.function.BiFunction<DocumentEditor, Runnable, UIView> assemblyFactory;
+    public static java.util.function.Function<Runnable, UIView> vehicleFactory;
+    private final UIButton vehicleButton = new UIButton(CGRect.ZERO);
+    private final UIButton assemblyButton = new UIButton(CGRect.ZERO);
+    private UIView assembly;
     private final BuilderTransferRow transferRow = new BuilderTransferRow(this::setNeedsLayout);
 
     private final ArrayList<AdvancedPanel> allPanels = new ArrayList<>();
@@ -121,6 +126,18 @@ public class AdvancedRightCardPanel extends UIView implements TreeViewDelegate {
                 BuilderDoorPanel.open(self.editor, self));
         doorEditorButton.setHidden(true);
         bg2.addSubview(doorEditorButton);
+        assemblyButton.setTitle(new NSString("单节装配"), UIControl.State.ALL);
+        assemblyButton.setTitleColor(UIColor.WHITE, UIControl.State.ALL);
+        assemblyButton.setBackgroundColor(UIColor.of(0xff405649));
+        assemblyButton.setHidden(true);
+        assemblyButton.addTarget(this, UIControl.Event.MOUSE_LEFT_DOWN, (self, sender) -> self.openAssembly());
+        bg2.addSubview(assemblyButton);
+        vehicleButton.setTitle(new NSString("导入整车工程"), UIControl.State.ALL);
+        vehicleButton.setTitleColor(UIColor.WHITE, UIControl.State.ALL);
+        vehicleButton.setBackgroundColor(UIColor.of(0xff345570));
+        vehicleButton.setHidden(vehicleFactory == null);
+        vehicleButton.addTarget(this, UIControl.Event.MOUSE_LEFT_DOWN, (self, sender) -> self.openVehicle());
+        bg2.addSubview(vehicleButton);
         bg2.addSubview(transferRow);
         editor.connector().addListener(node -> updateDoorEntry(node));
 
@@ -129,12 +146,35 @@ public class AdvancedRightCardPanel extends UIView implements TreeViewDelegate {
         addRightPanel(new AdvancedBonePanel(editor));
     }
 
+    private void openAssembly() {
+        if (assemblyFactory == null || assembly != null) return;
+        showSidePanel(close -> assemblyFactory.apply(editor,close));
+    }
+
+    private void openVehicle() {
+        if (vehicleFactory != null && assembly == null) showSidePanel(vehicleFactory);
+    }
+
+    private void showSidePanel(java.util.function.Function<Runnable, UIView> factory) {
+        assembly = factory.apply(() -> {
+            if (assembly != null) assembly.removeFromSuperview();
+            assembly = null;
+            typeListView.superview().setHidden(false);
+            rightToolbar.superview().setHidden(false);
+        });
+        assembly.setFrame(bounds());
+        typeListView.superview().setHidden(true);
+        rightToolbar.superview().setHidden(true);
+        addSubview(assembly);
+    }
+
     private void updateDoorEntry(SkinDocumentNode node) {
         boolean visible = editor.document().type() == SkinDocumentTypes.BLOCK;
         while (node != null && node.type() != SkinPartTypes.ADVANCED_FLOAT) {
             node = node.parent();
         }
         doorEditorButton.setHidden(!visible || node == null);
+        assemblyButton.setHidden(doorEditorButton.isHidden() || assemblyFactory == null);
         layoutDoorEntry();
     }
 
@@ -151,10 +191,15 @@ public class AdvancedRightCardPanel extends UIView implements TreeViewDelegate {
     private void layoutDoorEntry() {
         if (rightToolbar.superview() == null) return;
         var frame = rightToolbar.superview().bounds();
+        if (assembly != null) assembly.setFrame(bounds());
         float reserved = doorEditorButton.isHidden() ? 0 : 24;
+        if (!vehicleButton.isHidden()) reserved += 20;
         float progress = Math.min(transferRow.preferredHeight(), Math.max(0,frame.height - reserved));
         rightToolbar.setFrame(new CGRect(0, 0, frame.width, Math.max(0, frame.height - reserved - progress)));
         doorEditorButton.setFrame(new CGRect(4, Math.max(0, frame.height - 20 - progress), BuilderDoorPanel.textWidth("车门"), 15));
+        float width = BuilderDoorPanel.textWidth("单节装配") + 8;
+        assemblyButton.setFrame(new CGRect(frame.width - width - 4, Math.max(0, frame.height - 20 - progress), width, 15));
+        vehicleButton.setFrame(new CGRect(4,Math.max(0,frame.height-reserved-progress),frame.width-8,16));
         transferRow.setFrame(new CGRect(0, frame.height - progress, frame.width, progress));
     }
 

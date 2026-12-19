@@ -2,7 +2,7 @@ plugins {
     id "com.crystaelix.loom" version "1.13-SNAPSHOT"
 }
 group = "jp.omiyalab"
-version = "0.3.37"
+version = "0.3.41-link.22-tps1"
 base.archivesName = "omiya-train-lighting"
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 loom { silentMojangMappingsLicense() }
@@ -17,6 +17,7 @@ def companion = tasks.register('extractCompanion', Copy) {
     into layout.buildDirectory.dir('compile-libs')
 }
 dependencies {
+    compileOnly fileTree(mods) { include 'OmiyaSimurailPlus-*.jar', 'simurail-*.jar', 'electroenergetics-*.jar' }
     compileOnly project(path: ':doors', configuration: 'namedElements')
     compileOnly fileTree(mods) { include '*copycats-*.jar' }
     compileOnly fileTree(mods) { include 'drivebysable-*.jar' }
@@ -33,10 +34,19 @@ def workshopBase = providers.gradleProperty('workshopJar').map { file(it) }.orEl
         file('../grok-version/deliverables/astrabeta11/mods/armourersworkshop-forge-1.21.1-3.4.0-astrabeta11.jar'))
 def workshopPatch = tasks.register('compileWorkshopPatch', JavaCompile) {
     dependsOn companion
+    source('../grok-version/versions/library/common/src/main/java/moe/plushie/armourers_workshop/compat/client/renderer/AbstractRenderPipeline.java')
     source(fileTree('../grok-version/common/src/main/java') {
-        include '**/client/bake/BakedGeometryFace.java', '**/client/texture/SmartTexture.java', '**/client/texture/TextureAlphaMask.java'
+        include '**/client/shader/ShaderPreprocessor.java', '**/client/bake/BakedGeometryFace.java', '**/client/texture/SmartTexture.java', '**/client/texture/TextureAlphaMask.java'
+        include '**/client/bake/BakedGeometryQuads.java'
+        include '**/client/other/SkinRenderTypes.java'
         include '**/importer/blockbench/BlockBenchExporter.java', '**/importer/blockbench/BlockBenchPackReader.java'
+        include '**/importer/blockbench/BlockBenchMeshFace.java', '**/geometry/mesh/SkinMeshFace.java'
+        include '**/serializer/v20/geometry/impl/ChunkGeometrySerializerV3.java'
         include '**/core/skin/door/**'
+        include '**/client/other/ConcurrentRenderingPipeline.java'
+        include '**/client/skinrender/SkinRenderer.java', '**/client/render/element/SkinPartElement.java'
+        include '**/importer/blockbench/BlockBenchCubeFace.java'
+        include '**/serializer/v20/chunk/ChunkGeometryData.java'
     })
     classpath = files(workshopBase) + sourceSets.main.compileClasspath
     destinationDirectory = layout.buildDirectory.dir('classes/workshop-patch')

@@ -1,5 +1,7 @@
 package jp.omiyalab.trainlighting.mixin;
 import jp.omiyalab.trainlighting.LocalLights;
+import moe.plushie.armourers_workshop.core.entity.SeatEntity;
+import net.minecraft.client.Minecraft;
 
 import net.irisshaders.iris.gl.uniform.UniformHolder;
 import net.irisshaders.iris.gl.uniform.UniformUpdateFrequency;
@@ -15,6 +17,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class IrisLightUniforms {
     @Inject(method = "generalCommonUniforms", at = @At("TAIL"))
     private static void addLocalLights(UniformHolder uniforms, FrameUpdateNotifier notifier, PackDirectives directives, CallbackInfo ci) {
+        uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "omiyaSeatView", () -> {
+            var mc = Minecraft.getInstance();
+            return mc.player != null && mc.getCameraEntity() == mc.player && mc.options.getCameraType().isFirstPerson()
+                    && mc.player.getVehicle() instanceof SeatEntity ? 1 : 0;
+        });
         for (int i = 0; i < LocalLights.CABINS; i++) {
             int slot = i;
             uniforms.uniformMatrix(UniformUpdateFrequency.PER_FRAME, "omiyaGrid"+i, () -> LocalLights.grid(slot));
@@ -26,6 +33,7 @@ abstract class IrisLightUniforms {
         // The shader walks the complete dynamically sized light table. The six
         // legacy uniforms below remain only for older AW shader packs.
         uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "omiyaLightCount", LocalLights::lightCount);
+        uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "omiyaProjectionCount", LocalLights::projectionCount);
         uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "omiyaWorldLightCount", LocalLights::worldLightCount);
         uniforms.uniform1i(UniformUpdateFrequency.PER_FRAME, "omiyaGridEnabled", LocalLights::gridEnabled);
         uniforms.uniform3f(UniformUpdateFrequency.PER_FRAME, "omiyaTableOffset", LocalLights::tableOffset);

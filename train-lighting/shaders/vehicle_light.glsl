@@ -5,6 +5,7 @@ uniform sampler2D omiyaCabinTable;
 uniform int omiyaCabinCount;
 uniform sampler2D omiyaLights;
 uniform int omiyaLightCount;
+uniform int omiyaProjectionCount;
 uniform vec3 omiyaFieldCamera;
 #ifdef OMIYA_INDEPENDENT_BODIES
 uniform int omiyaLightOwnerBase;
@@ -309,13 +310,54 @@ vec3 omiyaStationLight(vec3 p,vec3 normal) {
 #endif
 }
 
+uniform sampler3D omiyaWindowAtlas;
+
+// The two sides of each row occupy consecutive 16-slice regions.
+float omiyaWindowSpill(vec3 local, float radius, float slot) {
+    vec3 uvw=vec3(.5+.5*local.z/(radius-1.5),(abs(local.x)-1.)/6.,-local.y/6.);
+    if (any(lessThan(uvw,vec3(0.))) || any(greaterThan(uvw,vec3(1.)))) return 0.;
+    vec3 size=vec3(textureSize(omiyaWindowAtlas,0));
+    vec3 pixel=uvw*vec3(size.xy-1.,15.)+.5;
+    pixel.z+=16.*(2.*slot+step(0.,local.x));
+    return textureLod(omiyaWindowAtlas,pixel/size,0.).r;
+}
+
+// Analytic footprints in the moving lamp frame. No shell, shadow-map or door samples.
+float omiyaFootprint(vec3 delta, vec3 normal, vec4 beam, float radius) {
+    if (normal.y <= .18 || delta.y <= .06) return 0.;
+    float upward = smoothstep(.18,.82,normal.y);
+    float forward = -dot(delta,beam.xyz);
+    float lateral = abs(dot(delta.xz,vec2(-beam.z,beam.x)));
+    if (beam.w < -5.5) {
+        float end = radius - 4.;
+        float windows = 1. - smoothstep(end-.7,end+.8,abs(forward));
+        float side = smoothstep(1.35,2.05,lateral)*(1.-smoothstep(2.05,4.6,lateral));
+        return upward * windows * side * smoothstep(.25,1.4,delta.y) * (1.-smoothstep(4.,6.,delta.y));
+    }
+    if (forward <= 0.) return 0.;
+    float width = .82 + .21*forward;
+    float across = 1.-smoothstep(.12,1.,lateral/width);
+    float down = delta.y - forward*.13;
+    float vertical = 1.-smoothstep(.5,2.4+.22*forward,abs(down));
+    float reach = smoothstep(.15,2.4,forward)*(1.-smoothstep(.50*radius,radius,forward));
+    return upward * across * vertical * reach * (3.2/(1.+.014*forward*forward));
+}
+
 // Omiya spatial lookup
-vec3 omiyaLighting(vec3 p, vec3 normal, vec3 albedo) {
+vec3 omiyaLighting(vec3 p, vec3 normal, vec3 albedo, bool groundOnly) {
 #ifdef OMIYA_INDEPENDENT_BODIES
     omiyaPathOwnerId=omiyaReceiverOwnerId;
 #endif
-    vec3 light = omiyaStationLight(p,normal);
-    light += omiyaCabinLighting(p,normal);
+    vec3 light = vec3(0.);
+    if (groundOnly) {
+        if (omiyaProjectionCount==0 || normal.y<=.18) return light;
+    } else {
+        light = omiyaStationLight(p,normal);
+        light += omiyaCabinLighting(p,normal);
+#ifndef OMIYA_WORLD_LIGHTING
+        if (omiyaLightCount == omiyaProjectionCount) return albedo*light;
+#endif
+    }
     int width = textureSize(omiyaLights,0).x;
     vec3 tablePos=p+omiyaTableOffset;
     OmiyaLightGroups groups=omiyaGroups(tablePos,width);
@@ -337,6 +379,11 @@ vec3 omiyaLighting(vec3 p, vec3 normal, vec3 albedo) {
             omiyaPathOwnerId=omiyaExternalLamp ? 0 : (lampOwner==0 ? omiyaReceiverOwnerId : lampOwner);
 #endif
             int base = header+2+j*3;
+            vec4 beam = texelFetch(omiyaLights,ivec2((base+2)%width,(base+2)/width),0);
+            bool projection=beam.w < -4.5;
+#ifndef OMIYA_WORLD_LIGHTING
+            if (groundOnly != projection) continue;
+#endif
             vec4 lamp = texelFetch(omiyaLights,ivec2(base%width,base/width),0);
             bool mounted;
             mat4x3 pose=omiyaLampPose(start+j,width,mounted);
@@ -347,8 +394,17 @@ vec3 omiyaLighting(vec3 p, vec3 normal, vec3 albedo) {
             vec4 colour = texelFetch(omiyaLights,ivec2((base+1)%width,(base+1)/width),0);
             // A powered flasher keeps its stable slot throughout its dark half-cycle.
             if (colour.w==0.) continue;
-            vec4 beam = texelFetch(omiyaLights,ivec2((base+2)%width,(base+2)/width),0);
             if (mounted) beam.xyz=mat3(pose)*beam.xyz;
+            if (projection) {
+                float footprint=omiyaFootprint(delta,normal,beam,lamp.w);
+                if (mounted && beam.w < -6.5) {
+                    vec3 local=transpose(mat3(pose))*(-delta);
+                    float baked=omiyaWindowSpill(local,lamp.w,-7.-beam.w)*smoothstep(.18,.82,normal.y);
+                    footprint=mix(baked,footprint,smoothstep(48.,78.,length(lamp.xyz)));
+                }
+                light+=colour.rgb*colour.w*footprint;
+                continue;
+            }
 #ifdef OMIYA_VEHICLE_SHADOW
             omiyaClearanceLow.w=-1.;
             if ((int(hi.w)&(1<<j))!=0) {

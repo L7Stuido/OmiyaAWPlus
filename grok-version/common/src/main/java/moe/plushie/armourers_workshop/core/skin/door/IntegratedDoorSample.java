@@ -18,13 +18,23 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 /** Provides the current placed instance to the ordinary AW library's input slot. */
-public record IntegratedDoorSample(BlockPos pos) implements CustomPacketPayload {
+public record IntegratedDoorSample(BlockPos pos,boolean chalk,boolean weather) implements CustomPacketPayload {
+    public static final String SURFACE="omiya:sample_surface";
+    public interface Source { net.minecraft.nbt.CompoundTag omiya$sampleSurface(); }
+    public static volatile boolean saveChalk=true,saveWeather=false;
+
+    public IntegratedDoorSample(BlockPos pos) { this(pos,saveChalk,saveWeather); }
+
     private static final Type<IntegratedDoorSample> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath("omiya_train_lighting", "door_library_sample"));
 
     public static void register(RegisterPayloadHandlersEvent event) {
         event.registrar("1").optional().playToServer(TYPE, StreamCodec.ofMember(
-                (value, buf) -> buf.writeBlockPos(value.pos()), buf -> new IntegratedDoorSample(buf.readBlockPos())),
+                (value, buf) -> {
+                    buf.writeBlockPos(value.pos());
+                    buf.writeBoolean(value.chalk());
+                    buf.writeBoolean(value.weather());
+                }, buf -> new IntegratedDoorSample(buf.readBlockPos(),buf.readBoolean(),buf.readBoolean())),
                 IntegratedDoorSample::handle);
     }
 
@@ -42,7 +52,7 @@ public record IntegratedDoorSample(BlockPos pos) implements CustomPacketPayload 
             if (parent == null) return;
             var descriptor = parent.getSkin();
             var skin = SkinLoader.getInstance().loadSkin(descriptor.identifier());
-            if (skin == null || !skin.settings().isSavable() || IntegratedDoorCatalog.from(skin).isEmpty()) return;
+            if (skin == null || !skin.settings().isSavable()) return;
             var inventory = player.getInventory();
             ItemStack template = null;
             if (!player.getAbilities().instabuild) {
@@ -52,6 +62,21 @@ public record IntegratedDoorSample(BlockPos pos) implements CustomPacketPayload 
                 if (template == null) {
                     player.displayClientMessage(Component.literal("取得样本需要一张空白时装模板"), true);
                     return;
+                }
+            }
+            if (parent instanceof Source source) {
+                var data=source.omiya$sampleSurface();
+                if (!msg.chalk()) data.remove("Chalk");
+                if (!msg.weather()) data.remove("Weather");
+                if (!data.isEmpty() || skin.properties().containsKey(SURFACE)) {
+                    var variant=IntegratedDoorSnapshot.copyWithConfig(skin,IntegratedDoorSnapshot.readConfig(skin.properties()));
+                    variant.properties().remove(SURFACE);
+                    if (!data.isEmpty())
+                        variant.properties().put(SURFACE,IntegratedDoorSnapshot.encodedConfig(data.toString()));
+                    var id=SkinLoader.getInstance().saveSkin("",variant);
+                    if (id==null || id.isEmpty()) return;
+                    descriptor=new moe.plushie.armourers_workshop.core.skin.SkinDescriptor(id,descriptor.type(),
+                            descriptor.options(),descriptor.paintScheme());
                 }
             }
             if (template != null) template.shrink(1);

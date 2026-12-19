@@ -26,6 +26,37 @@ public class AbstractRenderPipeline extends AbstractRenderPipelineImpl implement
 
     private final HashMap<IRenderType, SceneBufferBuilder> startedBuilders = new HashMap<>();
 
+    // Only the world pass opens this queue. A sheet callback may run multiple
+    // times per frame, e.g. when a mod flushes its own block entity buffers.
+    private static GlassQueue worldGlass;
+
+    public static void beginWorldGlass() {
+        discardWorldGlass();
+        worldGlass = new GlassQueue();
+    }
+
+    public static boolean hasWorldGlass() {
+        return worldGlass != null;
+    }
+
+    public static void discardWorldGlass() {
+        if (worldGlass != null) {
+            worldGlass.close();
+            worldGlass = null;
+        }
+    }
+
+    public static void finishWorldGlass() {
+        if (worldGlass == null) return;
+        // Iris can still own a buffered sheet when the opaque phase ends.
+        // Detach the AW attachment only. Vanilla will flush its own data later.
+        clearRenderState(AbstractRenderAttachment.find(SkinRenderType.Group.TRANSLUCENT_BLOCKS));
+        try (var glass = worldGlass) {
+            worldGlass = null;
+            glass.draw();
+        }
+    }
+
     protected AbstractRenderPipeline(IRenderType owner) {
         this.owner = owner;
     }
@@ -79,19 +110,45 @@ public class AbstractRenderPipeline extends AbstractRenderPipelineImpl implement
     @Override
     public void endBatch() {
         super.endBatch();
-        try (var glass = new ConcurrentRenderingPipeline.GlassBatch()) {
+        boolean blockSheet = owner == AbstractRenderAttachment.find(SkinRenderType.Group.TRANSLUCENT_BLOCKS);
+        GlassQueue queue = blockSheet ? worldGlass : null;
+        try (var immediate = queue == null ? new GlassQueue() : null) {
+            // Glass does not write depth. A buffer source may finish translucent sheets
+            // first after a shader switch, letting the cabin paint over the windows.
+            // Drain only pending workshop batches. Each detaches before drawing, so
+            // the later vanilla sheet callback cannot draw the same batch again.
+            if (blockSheet) {
+                clearRenderState(AbstractRenderAttachment.find(SkinRenderType.Group.SOLID_BLOCKS));
+                clearRenderState(AbstractRenderAttachment.find(SkinRenderType.Group.CUTOUT_BLOCKS));
+            }
             startedBuilders.forEach((type, builder) -> {
                 if (type.isTranslucent()) {
                     for (var attachment : builder.attachments()) {
-                        if (attachment instanceof ConcurrentRenderingPipeline.GlassChannel channel) {
-                            channel.collectGlass(glass);
-                        }
+                        if (attachment instanceof ConcurrentRenderingPipeline.GlassChannel channel)
+                            (queue == null ? immediate : queue).collect(type, builder, channel);
                     }
                 }
                 upload(type, builder);
             });
-            glass.draw((type, draw) -> {
-                var builder = startedBuilders.get(type);
+            if (immediate != null) immediate.draw();
+        } finally {
+            startedBuilders.clear();
+        }
+    }
+
+    private static final class GlassQueue implements AutoCloseable {
+        private final ConcurrentRenderingPipeline.GlassBatch faces = new ConcurrentRenderingPipeline.GlassBatch();
+        private final HashMap<IRenderType, SceneBufferBuilder> builders = new HashMap<>();
+
+        void collect(IRenderType type, SceneBufferBuilder builder, ConcurrentRenderingPipeline.GlassChannel channel) {
+            channel.collectGlass(faces);
+            builders.put(type, builder);
+        }
+
+        void draw() {
+            if (faces.isEmpty()) return;
+            faces.draw((type, draw) -> {
+                var builder = builders.get(type);
                 builder.begin(type);
                 for (int i = 0; i < 4; ++i) {
                     builder.vertex(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
@@ -103,8 +160,12 @@ public class AbstractRenderPipeline extends AbstractRenderPipelineImpl implement
                     RenderSystem.setDrawElementsCallback(null);
                 }
             });
-        } finally {
-            startedBuilders.clear();
+        }
+
+        @Override
+        public void close() {
+            faces.close();
+            builders.clear();
         }
     }
 

@@ -39,6 +39,11 @@ final class PanelLights {
         }
     }
     static boolean isPanel(BlockEntity be) { return be instanceof AbstractPanelBlockEntity; }
+    static boolean hasBakedStrips(BlockEntity be) {
+        for (var entry:((AbstractPanelBlockEntity)be).getModules())
+            if (entry.getValue() instanceof RoundLightModule lamp && lamp.getName().startsWith("客室预烘灯")) return true;
+        return false;
+    }
     static void collect(BlockEntity be, LocalLights.Transform transform, float partial) {
         var panel = (AbstractPanelBlockEntity) be;
         boolean revelation = GaugeBacklight.active();
@@ -140,6 +145,15 @@ final class PanelLights {
         float rangeScale = (float)settings.omiyaLightBrightness();
         double halfAngle = settings.omiyaBeamAngle();
         boolean powered = ROUND_SIGNAL.getDouble(round)>0;
+        if (round.getName().startsWith("客室预烘灯") && transform.bodyId()!=null) {
+            if (powered) BodyDraw.litCabins.add(OcclusionBodies.id(transform));
+            if (LocalLights.projectedCar(transform)) {
+                var point=PanelGeometry.point(PanelGeometry.model(preview),new Vec3(1.25/16,.28/16,.75/16));
+                LocalLights.poweredStrip(transform,point.add(Vec3.atLowerCornerOf(key.panel().getBlockPos())),
+                        powered ? rangeScale : 0);
+            }
+            return;
+        }
         double hz = HAS_LAMP_MODES ? preview.flashHz() : 0;
         var client = Minecraft.getInstance();
         boolean sizePreview = HAS_LAMP_MODES && client.screen instanceof ModuleTransformGizmo.Editor editor
@@ -175,6 +189,13 @@ final class PanelLights {
         var z = PanelGeometry.point(pose,center.add(0,0,1)).subtract(origin);
         var normal = PanelGeometry.point(pose,center.add(0,1,0)).subtract(origin).normalize();
         var local = origin.add(Vec3.atLowerCornerOf(key.panel().getBlockPos()));
+        if (LocalLights.projectedCar(transform) && !rectangle && Math.abs(normal.y)<.6) {
+            // Wall-mounted end lamps use their real emission axis. A stock round
+            // lamp spans 110 degrees and otherwise lights its own nose from behind.
+            float range=Math.min(48f,2.25f*radius);
+            LocalLights.projectGround(transform,local,partial,rgb,brightness,range,normal,-5f);
+            return;
+        }
         var saved = (RoundLampSettings)(Object)round;
         boolean previewRange = preview != round && (settings.omiyaLightBrightness()!=saved.omiyaLightBrightness()
                 || HAS_LAMP_MODES && rectangle!=round.rectangular()

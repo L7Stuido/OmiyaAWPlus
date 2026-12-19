@@ -109,7 +109,7 @@ public class ConcurrentRenderingPipeline {
         if (object instanceof Pass pass && pass.noDepthBias && object.isTranslucent()) {
             flags |= ShaderPreprocessor.TRANSLUCENT_BLOCK_MODEL;
             var texture = moe.plushie.armourers_workshop.core.client.texture.SmartTexture.of(object.type());
-            if (texture != null && texture.isGlazing()) {
+            if (texture != null && texture.isGlazing(object.type())) {
                 flags |= ShaderPreprocessor.GLAZING;
             }
         }
@@ -119,7 +119,7 @@ public class ConcurrentRenderingPipeline {
         device.setColorModulator(ColorModulator.getColor(object.outlineColor()));
         device.setOverlayTextureMatrix(OverlayTexture.getTextureMatrix(object.overlay()));
         device.setLightmapTextureMatrix(LightmapTexture.getTextureMatrix(object.lightmap(), object.isEmissive()));
-        // Placed custom FLOAT models share world depth with surrounding blocks.
+        // Placed skin models share world depth with surrounding blocks.
         // A skin-layer bias distorts their occlusion boundaries with distance.
         device.setPolygonOffset(0.0f, object instanceof Pass pass && pass.noDepthBias ? 0.0f : -50.0f + object.polygonOffset() * -1f);
         var previousProbe = FloatModelProbe.activate(object instanceof Pass pass ? pass.probeSample : null);
@@ -257,9 +257,21 @@ public class ConcurrentRenderingPipeline {
 
     /** All placed translucent materials sharing the same vanilla upload stage. */
     public static final class GlassBatch implements AutoCloseable {
+        // Only retain primitive sort storage between frames. Nested render passes
+        // borrow their own workspace until the outer draw callback completes.
+        private static final ThreadLocal<Workspace> FREE = new ThreadLocal<>();
+        private record Workspace(long[] order, int[] owners, int[] vertices) {
+            Workspace(int count) {
+                this(new long[count], new int[count], new int[count]);
+            }
+        }
         private record Entry(ConcurrentRenderingPipeline pipeline, Group group, Pass pass, int firstFace) {}
         private final ArrayList<Entry> entries = new ArrayList<>();
         private int faceCount;
+
+        public boolean isEmpty() {
+            return faceCount == 0;
+        }
 
         private void add(ConcurrentRenderingPipeline pipeline, Group group, Pass pass) {
             entries.add(new Entry(pipeline, group, pass, faceCount));
@@ -270,8 +282,22 @@ public class ConcurrentRenderingPipeline {
             if (faceCount == 0) {
                 return;
             }
-            long[] order = new long[faceCount];
-            int[] owners = new int[faceCount];
+            var workspace = FREE.get();
+            FREE.remove();
+            if (workspace == null || workspace.order.length < faceCount) {
+                workspace = new Workspace(faceCount);
+            }
+            try {
+                drawSorted(upload, workspace);
+            } finally {
+                if (workspace.order.length <= 262144) FREE.set(workspace);
+            }
+        }
+
+        private void drawSorted(BiConsumer<IRenderType, Runnable> upload, Workspace workspace) {
+            long[] order = workspace.order;
+            int[] owners = workspace.owners;
+            int[] vertices = workspace.vertices;
             var view = AbstractModelViewStack.getInstance().last();
             for (int i = 0; i < entries.size(); ++i) {
                 var entry = entries.get(i);
@@ -287,17 +313,19 @@ public class ConcurrentRenderingPipeline {
                     owners[face] = i;
                 }
             }
-            Arrays.sort(order); // More negative eye-space Z is farther away.
-            int[] vertices = new int[faceCount];
+            Arrays.sort(order, 0, faceCount); // More negative eye-space Z is farther away.
+            // Coalesce adjacent runs of the same material, never crossing a
+            // pipeline boundary or changing the global back-to-front order.
             for (int start = 0; start < faceCount;) {
-                int owner = owners[(int) order[start]];
-                var entry = entries.get(owner);
-                int end = start;
-                do {
-                    vertices[end] = ((int) order[end] - entry.firstFace) * entry.pass.compiledTask.verticesPerFace;
+                var entry = entries.get(owners[(int) order[start]]);
+                int end = start + 1;
+                while (end < faceCount) {
+                    var next = entries.get(owners[(int) order[end]]);
+                    if (entry.pipeline != next.pipeline || entry.group != next.group) break;
                     ++end;
-                } while (end < faceCount && owners[(int) order[end]] == owner);
-                var range = new FaceRange(entry.pass.data(), vertices, start, end);
+                }
+                int first = start;
+                int limit = end;
                 var pipeline = entry.pipeline;
                 pipeline.beginTransaction();
                 try {
@@ -305,7 +333,17 @@ public class ConcurrentRenderingPipeline {
                         pipeline.device.beginGroup();
                         try {
                             pipeline.device.setTextureMatrix(entry.group.getTextureMatrix(TickUtils.animationTick()));
-                            pipeline.drawObject(entry.pass, range);
+                            for (int from = first; from < limit;) {
+                                int owner = owners[(int) order[from]];
+                                var current = entries.get(owner);
+                                int to = from;
+                                do {
+                                    vertices[to] = ((int) order[to] - current.firstFace) * current.pass.compiledTask.verticesPerFace;
+                                    ++to;
+                                } while (to < limit && owners[(int) order[to]] == owner);
+                                pipeline.drawObject(current.pass, new FaceRange(current.pass.data(), vertices, from, to));
+                                from = to;
+                            }
                         } finally {
                             pipeline.device.setPolygonOffset(0, 0);
                             pipeline.device.endGroup();

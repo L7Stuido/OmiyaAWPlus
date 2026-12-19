@@ -1,4 +1,7 @@
 {
+  "item.omiya_train_lighting.chalk": "Chalk",
+  "item.omiya_train_lighting.cloth": "Cloth",
+  "item.omiya_train_lighting.super_cloth": "Super Cloth",
   "module_config.value.omiya_external_light": "External Lighting",
   "module_config.value.omiya_light_brightness": "Light Brightness",
   "module_config.value.omiya_light_brightness.hint": "Intensity and range",

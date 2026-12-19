@@ -160,7 +160,9 @@ public class BlockBenchExporter {
         if (!rootPart.geometries().isEmpty()) {
             var builder = new SkinPart.Builder(SkinPartTypes.ADVANCED);
             builder.geometries(rootPart.geometries());
-            if (rootPart.properties().containsKey(PlayerSolid.KEY) || rootPart.properties().containsKey(PlayerSolid.SEAT_KEY))
+            if (rootPart.properties().containsKey(PlayerSolid.KEY) || rootPart.properties().containsKey(PlayerSolid.SEAT_KEY)
+                    || rootPart.properties().containsKey("omiya:surface_names")
+                    || rootPart.properties().containsKey("omiya:cabin_light"))
                 builder.properties(rootPart.properties().copy());
             rootPart.addPart(builder.build());
         }
@@ -173,17 +175,27 @@ public class BlockBenchExporter {
 
         bone.children.forEach(it -> children.add(exportPart(it, textureSet)));
 
-        bone.cubes.forEach(it -> geometries.addBox(exportCube(it, textureSet)));
+        var surfaceNames = new ArrayList<String>();
+        var cabinLights = new ArrayList<String>();
+        for (var cube : bone.cubes) {
+            geometries.addBox(exportCube(cube, textureSet));
+            surfaceNames.add(cube.surface);
+            cabinLights.add(cube.cabinLight);
+        }
         for (var mesh : bone.meshes) {
             // The v20 mesh chunk stores one image reference for all of its vertices.
             var groups = new LinkedHashMap<Integer, List<MeshFace>>();
             for (var face : mesh.faces) groups.computeIfAbsent(face.textureId, ignored -> new ArrayList<>()).add(face);
             if (groups.size() <= 1) {
                 geometries.addMesh(exportMesh(mesh, textureSet));
+                surfaceNames.add(mesh.surface);
             } else {
                 for (var group : groups.values()) {
                     var materialMesh = exportMesh(mesh, textureSet, group);
-                    if (!materialMesh.faces().isEmpty()) geometries.addMesh(materialMesh);
+                    if (!materialMesh.faces().isEmpty()) {
+                        geometries.addMesh(materialMesh);
+                        surfaceNames.add(mesh.surface);
+                    }
                 }
             }
         }
@@ -192,6 +204,8 @@ public class BlockBenchExporter {
         var builder = new SkinPart.Builder(SkinPartTypes.ADVANCED);
         builder.name(bone.name);
         var source = new SkinProperties();
+        if (surfaceNames.stream().anyMatch(s -> !s.isEmpty())) source.put("omiya:surface_names",surfaceNames);
+        if (cabinLights.stream().anyMatch(s -> !s.isEmpty())) source.put("omiya:cabin_light",cabinLights);
         if (!sourceTracks.isEmpty() && !bone.id.isEmpty()) {
             // Names can change in the builder. The source UUID stays with the part through remapping and v20.
             source.put("omiya:blockbench_node", bone.id);
@@ -295,7 +309,7 @@ public class BlockBenchExporter {
                 vertices.add(new SkinGeometryVertex(vertexId, position, normal, textureCoords));
                 TextureResolution.applyBoundary(texturePos.data(), textureCoords.x(), textureCoords.y());
             });
-            faces.add(new SkinMeshFace(faceId, type, options, transform, texturePos, vertices));
+            faces.add(new SkinMeshFace(faceId, type, options, transform, texturePos, vertices, it.cabinLight));
             defaultTexturePos.set(texturePos);
         });
         options.setRenderOrder(exportRenderOrder(mesh.renderOrder));
@@ -471,6 +485,12 @@ public class BlockBenchExporter {
         }
     }
 
+    private static String surfaceName(String name) {
+        for (String token : List.of("涂鸦","积雪","积灰","车底","转向架","加热","雨刷区域","玻璃"))
+            if (name.contains(token)) return name;
+        return "";
+    }
+
     protected static class Cube {
 
         public OpenVector3f origin;
@@ -487,7 +507,15 @@ public class BlockBenchExporter {
 
         final boolean solid;
         final boolean seat;
+        final String surface;
+        final String cabinLight;
         public Cube(BlockBenchCube cube) {
+            byte[] values = new byte[6];
+            cube.faces().forEach((dir,face) -> {
+                if (face.textureId() >= 0) values[dir.ordinal()] = (byte)face.cabinLight;
+            });
+            cabinLight = java.util.Arrays.equals(values,new byte[6]) ? "" : java.util.HexFormat.of().formatHex(values);
+            surface=surfaceName(cube.name());
             solid=cube.name().contains("实体");
             seat=cube.name().contains("座位");
             this.origin = cube.from();
@@ -528,7 +556,9 @@ public class BlockBenchExporter {
         public final List<MeshFace> faces = new ArrayList<>();
 
         final boolean solid;
+        final String surface;
         public Mesh(BlockBenchMesh mesh) {
+            surface=surfaceName(mesh.name());
             solid=mesh.name().contains("实体");
             this.origin = mesh.origin();
             this.pivot = mesh.origin();
@@ -570,10 +600,12 @@ public class BlockBenchExporter {
         public int textureId;
 
         public ArrayList<MeshVertex> vertices = new ArrayList<>();
+        private final int cabinLight;
 
         public MeshFace(String id, BlockBenchMeshFace face, BlockBenchMesh mesh) {
             this.id = id;
             this.textureId = face.textureId();
+            this.cabinLight = face.cabinLight;
             for (var vertexId : face.vertices()) {
                 var position = mesh.vertices().get(vertexId);
                 var textureCoords = face.uv().get(vertexId);

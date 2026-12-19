@@ -29,7 +29,7 @@ import java.util.concurrent.CompletableFuture;
 /** Submit AW's bound, animated parts to the same shadow tables as standalone Doors. */
 @EventBusSubscriber(modid="omiya_train_lighting", value=Dist.CLIENT)
 public final class VehicleDoorShadows {
-    private record Alpha(int width, int height, byte[] pixels, String hash) {}
+    record Alpha(int width, int height, byte[] pixels, String hash) {}
     private static final Map<Level, Map<BlockPos, Entry>> worlds = new IdentityHashMap<>();
     private static final Map<VehicleDoorModel, CompletableFuture<List<Mesh>>> meshes = new WeakHashMap<>();
     private static long generation;
@@ -116,7 +116,7 @@ public final class VehicleDoorShadows {
         return List.copyOf(result);
     }
 
-    private static Alpha alpha(SkinTextureData texture) {
+    static Alpha alpha(SkinTextureData texture) {
         if (texture != null && texture.bytes().length != 0) {
             try (var in = new ByteArrayInputStream(texture.bytes())) {
                 var image = ImageIO.read(in);
@@ -186,8 +186,16 @@ public final class VehicleDoorShadows {
             boolean rotated = !rotation.equals(entry.rotation);
             entry.rotation = rotation;
             long revision = vehicle.state.poseRevision();
-            if (backend instanceof jp.omiyalab.trainlighting.DoorOcclusion shadows)
+            if (backend instanceof jp.omiyalab.trainlighting.DoorOcclusion shadows) {
                 shadows.reportSettled(entry.id,!vehicle.state.moving());
+                // REV builds local lamp visibility from the whole set of door meshes.
+                // Reuse the last stationary shadow during travel. The rendered mesh,
+                // Sable pose, passenger collision and door controls remain live.
+                if (vehicle.state.moving() && !register && !rotated) {
+                    entry.lastRevision = -1;
+                    return false;
+                }
+            }
             if (!vehicle.state.moving() && entry.lastRevision == revision && !register && !rotated) return false;
             entry.lastRevision = revision;
             double now = VehicleDoorSync.animationTick(level) + (double)partial;

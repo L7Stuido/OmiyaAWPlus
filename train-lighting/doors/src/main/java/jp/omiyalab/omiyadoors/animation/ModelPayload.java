@@ -11,14 +11,15 @@ import java.util.zip.GZIPOutputStream;
 
 /** Size-bounded transport for an imported .bbmodel JSON document. */
 public final class ModelPayload {
-    public static final int MAX_COMPRESSED_BYTES = 3 * 1024 * 1024;
-    public static final int MAX_JSON_BYTES = 16 * 1024 * 1024;
+    public static final int MAX_JSON_BYTES = 50 * 1024 * 1024;
+    // Deflate may slightly expand incompressible input.
+    public static final int MAX_COMPRESSED_BYTES = MAX_JSON_BYTES + 64 * 1024;
 
     private ModelPayload() {}
 
     public static byte[] compress(String json) throws IOException {
         byte[] utf8 = json == null ? new byte[0] : json.getBytes(StandardCharsets.UTF_8);
-        if (utf8.length > MAX_JSON_BYTES) throw new IOException("bbmodel JSON is larger than 16 MiB");
+        if (utf8.length > MAX_JSON_BYTES) throw new IOException("bbmodel JSON is larger than 50 MiB");
         if (utf8.length == 0) return new byte[0];
         validateJson(json);
         ByteArrayOutputStream output = new ByteArrayOutputStream(Math.min(utf8.length, 64 * 1024));
@@ -26,7 +27,7 @@ public final class ModelPayload {
             gzip.write(utf8);
         }
         byte[] compressed = output.toByteArray();
-        if (compressed.length > MAX_COMPRESSED_BYTES) throw new IOException("compressed bbmodel is larger than 3 MiB");
+        if (compressed.length > MAX_COMPRESSED_BYTES) throw new IOException("compressed bbmodel exceeds limit");
         return compressed;
     }
 
@@ -39,7 +40,7 @@ public final class ModelPayload {
             int read;
             while ((read = gzip.read(buffer)) >= 0) {
                 if (read == 0) continue;
-                if (output.size() + read > MAX_JSON_BYTES) throw new IOException("bbmodel expands beyond 16 MiB");
+                if (output.size() + read > MAX_JSON_BYTES) throw new IOException("bbmodel expands beyond 50 MiB");
                 output.write(buffer, 0, read);
             }
         }

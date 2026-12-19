@@ -70,6 +70,15 @@ public abstract class SkinRenderTypes extends SkinRenderType {
         return geometry(type);
     }
 
+    public static IRenderType windowCube(OpenResourceKey texture, boolean cull) {
+        return _customGeometry(cull ? "aw_cube_window_cull" : "aw_cube_window",
+                SkinVertexFormat.SKIN_CUBE_FACE_TRANSLUCENT, texture, true, false, cull);
+    }
+
+    public static IRenderType windowMesh(OpenResourceKey texture) {
+        return _customGeometry("aw_mesh_window", SkinVertexFormat.SKIN_MESH_FACE_TRANSLUCENT, texture, true, false, false);
+    }
+
     public static IRenderType particle(OpenResourceKey texture, boolean isEmissive, boolean isCull) {
         if (isEmissive) {
             return _customParticle("particle_cutout_emissive", SkinVertexFormat.SKIN_PARTICLE_CUTOUT_EMISSIVE, texture, false, true, isCull);

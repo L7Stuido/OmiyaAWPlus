@@ -16,7 +16,6 @@ import moe.plushie.armourers_workshop.core.skin.texture.SkinTexturePos;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 
 /**
@@ -132,8 +131,10 @@ public class ChunkGeometrySerializerV3 extends ChunkGeometrySerializer {
                 int type = slice.getInt(offset + i * 4);
                 int length = slice.getInt(offset + i * 4 + 4);
                 int faceVertexCount = type & 0xFF;
+                int cabinLight = (type >>> 8) & 0xFF;
+                if (cabinLight > 239) cabinLight = 0;
                 for (int j = 0; j < length; j += faceVertexCount) {
-                    faces.add(parseFace(faces.size(), cursor + j, faceVertexCount, options, transform, texturePos, vertices));
+                    faces.add(parseFace(faces.size(), cursor + j, faceVertexCount, options, transform, texturePos, vertices, cabinLight));
                 }
                 cursor += length;
             }
@@ -149,12 +150,12 @@ public class ChunkGeometrySerializerV3 extends ChunkGeometrySerializer {
             }
         }
 
-        protected SkinMeshFace parseFace(int faceId, int offset, int vertexCount, SkinGeometryOptions options, OpenTransform3f transform, SkinTexturePos texturePos, List<SkinGeometryVertex> vertices) {
+        protected SkinMeshFace parseFace(int faceId, int offset, int vertexCount, SkinGeometryOptions options, OpenTransform3f transform, SkinTexturePos texturePos, List<SkinGeometryVertex> vertices, int cabinLight) {
             var faceVertices = new ArrayList<SkinGeometryVertex>(vertexCount);
             for (int i = 0; i < vertexCount; i++) {
                 faceVertices.add(vertices.get(offset + i));
             }
-            return new SkinMeshFace(faceId, type, options, transform, texturePos, faceVertices);
+            return new SkinMeshFace(faceId, type, options, transform, texturePos, faceVertices, cabinLight);
         }
 
         protected SkinGeometryVertex parseVertex(int i, int usedBytes) {
@@ -204,20 +205,23 @@ public class ChunkGeometrySerializerV3 extends ChunkGeometrySerializer {
             transform = mesh.transform();
             texturePos = mesh.texturePos();
 
-            var groupedVertices = new LinkedHashMap<Integer, ArrayList<SkinGeometryVertex>>();
+            // Old v20 readers mask the type to eight bits. Split runs at light
+            // changes so faces keep their order even when several share a texture.
+            int runType = -1;
+            int runLength = 0;
             for (var face : mesh.faces()) {
                 var faceVertices = face.vertices();
-                groupedVertices.computeIfAbsent(faceVertices.size(), k -> new ArrayList<>()).addAll(faceVertices);
+                int type = (face.cabinLight() << 8) | (faceVertices.size() & 0xFF);
+                if (type != runType) {
+                    if (runType != -1) indices.add(runLength);
+                    indices.add(type);
+                    runType = type;
+                    runLength = 0;
+                }
+                runLength += faceVertices.size();
+                vertices.addAll(faceVertices);
             }
-
-            for (var entry : groupedVertices.entrySet()) {
-                int faceVertexCount = entry.getKey();
-                int type = faceVertexCount & 0xFF;
-                int length = entry.getValue().size();
-                indices.add(type);
-                indices.add(length);
-                vertices.addAll(entry.getValue());
-            }
+            if (runType != -1) indices.add(runLength);
 
             return vertices.size() * VERTEX_STRIDE + indices.size() * INDEX_STRIDE;
         }

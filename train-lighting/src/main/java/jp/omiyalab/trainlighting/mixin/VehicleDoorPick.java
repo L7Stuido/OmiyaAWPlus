@@ -4,14 +4,15 @@ import jp.omiyalab.trainlighting.vehicle.VehicleDoorTargets;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 
 @Mixin(GameRenderer.class)
 abstract class VehicleDoorPick {
-    @Inject(method="pick(F)V",at=@At("RETURN"))
-    private void omiya$pickDoors(float partial, CallbackInfo ci) {
+    // Allow the panel and Sable pick hooks to finish before resolving AW placeholders.
+    @WrapMethod(method="pick(F)V")
+    private void omiya$pickDoors(float partial, Operation<Void> original) {
+        original.call(partial);
         VehicleDoorTargets.update(Minecraft.getInstance(),partial);
     }
 }

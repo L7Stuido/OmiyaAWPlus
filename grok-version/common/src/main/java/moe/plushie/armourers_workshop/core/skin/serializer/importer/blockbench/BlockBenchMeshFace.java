@@ -13,6 +13,7 @@ public class BlockBenchMeshFace {
     protected final List<String> vertices;
 
     protected final int textureId;
+    int cabinLight;
 
     public BlockBenchMeshFace(int textureId, Map<String, OpenVector2f> uv, List<String> vertices) {
         this.textureId = textureId;

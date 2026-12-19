@@ -20,7 +20,6 @@ import moe.plushie.armourers_workshop.core.client.other.SceneGraphicsContext;
 import moe.plushie.armourers_workshop.core.client.shader.ShaderVertexGroup;
 import moe.plushie.armourers_workshop.core.client.texture.SmartTexture;
 import moe.plushie.armourers_workshop.core.math.OpenPoseStack;
-import moe.plushie.armourers_workshop.core.skin.geometry.SkinGeometryTypes;
 import moe.plushie.armourers_workshop.core.skin.texture.SkinPaintScheme;
 import moe.plushie.armourers_workshop.core.utils.ObjectPool;
 import moe.plushie.armourers_workshop.core.utils.Objects;
@@ -66,13 +65,13 @@ public class SkinPartElement implements IGraphicsElement {
 
     private int outlineColor;
     private float renderPriority;
-    private boolean forceImmediateRendering;
+    private boolean placedBlock;
 
     public static SkinPartElement newInstance(BakedSkinPart part, BakedSkin skin, SkinPaintScheme scheme, ConcurrentRenderingContext context) {
         return newInstance(part, skin, scheme, context, false);
     }
 
-    public static SkinPartElement newInstance(BakedSkinPart part, BakedSkin skin, SkinPaintScheme scheme, ConcurrentRenderingContext context, boolean forceImmediateRendering) {
+    public static SkinPartElement newInstance(BakedSkinPart part, BakedSkin skin, SkinPaintScheme scheme, ConcurrentRenderingContext context, boolean placedBlock) {
         var that = POOL.alloc();
         that.part = part;
         that.skin = skin;
@@ -81,7 +80,7 @@ public class SkinPartElement implements IGraphicsElement {
         that.overlay = context.overlay();
         that.outlineColor = context.outlineColor();
         that.renderPriority = context.itemSource().renderPriority();
-        that.forceImmediateRendering = forceImmediateRendering;
+        that.placedBlock = placedBlock;
         return that;
     }
 
@@ -93,9 +92,8 @@ public class SkinPartElement implements IGraphicsElement {
 
     @Override
     public void prepare(IGraphicsContext context) {
-        // This flag is propagated only through placed-block FLOAT subtrees.
-        // Imported geometry needs world depth, without the bias used for skin layers.
-        if (forceImmediateRendering && hasCustomGeometry(part)) {
+        // Every placed part shares the world's depth buffer, including static and voxel children.
+        if (placedBlock) {
             var collector = Collector.newInstance(COMPILER, PIPELINE);
             collector.prepare(context);
             collector.draw(part, skin, scheme, lightmap, overlay, false, outlineColor, renderPriority, true, FloatModelProbe.shouldCapture());
@@ -105,7 +103,7 @@ public class SkinPartElement implements IGraphicsElement {
             collector.submit(context);
             return;
         }
-        if (forceImmediateRendering || IMMEDIATE_VBO.get()) {
+        if (IMMEDIATE_VBO.get()) {
             submitGpuImmediate(context);
             return;
         }
@@ -125,16 +123,6 @@ public class SkinPartElement implements IGraphicsElement {
             return;
         }
         submitWithVBO(context, PIPELINE, true);
-    }
-
-    private static boolean hasCustomGeometry(BakedSkinPart part) {
-        // BlockBenchExporter emits these kinds. Import filenames are not retained
-        // in baked skins; ordinary AW voxel geometry is deliberately excluded.
-        var counts = part.quads().usedCounter();
-        return counts.getGeometryTotal(SkinGeometryTypes.CUBE) > 0
-                || counts.getGeometryTotal(SkinGeometryTypes.CUBE_CULL) > 0
-                || counts.getGeometryTotal(SkinGeometryTypes.MESH) > 0
-                || counts.getGeometryTotal(SkinGeometryTypes.MESH_CULL) > 0;
     }
 
     private void submitWithVBO(IGraphicsContext context, ConcurrentRenderingPipeline pipeline, boolean defer) {

@@ -35,6 +35,20 @@ abstract class VehicleDoorBlock {
 
     @Inject(method="abi$getShape",at=@At("HEAD"),cancellable=true)
     private void omiya$outline(BlockState state,BlockGetter getter,BlockPos pos,CollisionContext context,CallbackInfoReturnable<VoxelShape> out) {
+        if (Boolean.TRUE.equals(PlacedDoors.PICK_EQUIPMENT.get())) {
+            out.setReturnValue(Shapes.empty());
+            return;
+        }
+        var ignored = PlacedDoors.IGNORED_OUTLINE.get();
+        if (ignored!=null && getter.getBlockEntity(pos) instanceof moe.plushie.armourers_workshop.core.blockentity.SkinnableBlockEntity aw
+                && aw.getParent()==ignored) {
+            out.setReturnValue(Shapes.empty());
+            return;
+        }
+        if (getter.getBlockEntity(pos) instanceof SkinnableBlockEntity parent && parent.isParent()) {
+            out.setReturnValue(Shapes.block());
+            return;
+        }
         var vehicle=PlacedDoors.at(getter,pos);
         if(vehicle!=null && vehicle.owner==PlacedDoors.IGNORED_OUTLINE.get()) { out.setReturnValue(Shapes.empty()); return; }
         if(vehicle!=null) {
@@ -43,8 +57,6 @@ abstract class VehicleDoorBlock {
                 return;
             }
             var shape=vehicle.shape(pos,true);
-            if (shape!=null && pos.equals(vehicle.owner.getBlockPos()))
-                shape=vehicle.sharedShape(pos,true,vehicle.owner.getShape());
             if(shape!=null) out.setReturnValue(shape);
             return;
         }

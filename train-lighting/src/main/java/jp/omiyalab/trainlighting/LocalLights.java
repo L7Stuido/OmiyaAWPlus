@@ -98,6 +98,67 @@ public final class LocalLights {
     private static final WorldLightField worldField=new WorldLightField();
     private static int worldCount;
     private static final List<Panel> panels = new ArrayList<>();
+    private static final java.util.Map<java.util.UUID, WindowLight> windows = new java.util.LinkedHashMap<>();
+    private static final java.util.Map<java.util.UUID, jp.omiyalab.trainlighting.vehicle.PlacedDoors> cars = new java.util.HashMap<>();
+    private static final WindowAtlas windowAtlas=new WindowAtlas();
+    public static int windowTexture() { update(); return windowAtlas.texture(); }
+    private static int projections;
+    public static int projectionCount() { update(); return projections; }
+
+    // A whole row of powered strips contributes one soft ground footprint per car.
+    private static final class WindowLight {
+        private final Transform body;
+        private final List<Vec3> lights=new ArrayList<>();
+        private java.util.concurrent.CompletableFuture<?> bake;
+        private int count;
+        private float power;
+        private Vec3 point;
+        private float radius;
+        WindowLight(Transform body) { this.body=body; }
+        void add(Vec3 center,float brightness) {
+            if (count==lights.size()) {
+                lights.add(center);
+                point=null;
+            } else if (!lights.get(count).equals(center)) {
+                lights.set(count,center);
+                point=null;
+            }
+            count++;
+            power+=brightness;
+        }
+        void project(float partial) {
+            if (count==0) return;
+            if (point==null || count!=lights.size()) {
+                lights.subList(count,lights.size()).clear();
+                Vec3 min=lights.getFirst(),max=min;
+                for (Vec3 lamp:lights) {
+                    min=new Vec3(Math.min(min.x,lamp.x),Math.min(min.y,lamp.y),Math.min(min.z,lamp.z));
+                    max=new Vec3(Math.max(max.x,lamp.x),Math.max(max.y,lamp.y),Math.max(max.z,lamp.z));
+                }
+                point=min.lerp(max,.5);
+                radius=(float)(max.z-min.z)*.5f+5.25f;
+                bake=null;
+            }
+            var car=cars.get(body.bodyId());
+            boolean near=PackCoordinates.volumes && car!=null && body.point(point,partial).distanceToSqr(camera)<96*96;
+            if (near && bake==null) bake=windowAtlas.request(car,point,radius-1.5,lights);
+            if (power>0) {
+                int slot=near && !Boolean.getBoolean("omiya.analyticWindows") ? windowAtlas.slot(bake) : -1;
+                projectGround(body,point,partial,0xffedcf,.48f*power/count,radius,new Vec3(0,0,1),-7f-slot);
+            }
+            count=0;
+            power=0;
+        }
+    }
+
+    static boolean projectedCar(Transform body) {
+        return anchored && PackCoordinates.ground && windows.containsKey(body.bodyId());
+    }
+
+    static void poweredStrip(Transform body,Vec3 center,float brightness) {
+        var row=windows.get(body.bodyId());
+        if (row!=null) row.add(center,brightness);
+    }
     private static final List<Slot> slots = new ArrayList<>();
     private static final List<Slot> mountedSlots = new ArrayList<>();
     private static final LampBodyFrames bodyFrames=new LampBodyFrames();
@@ -169,7 +230,7 @@ public final class LocalLights {
     private static final class PackCoordinates {
         private static net.irisshaders.iris.shaderpack.programs.ProgramSet last;
         private static boolean supported;
-        private static boolean worldLighting,pointMaps,bodyOcclusion,independentBodies,externalLamps,staticField;
+        private static boolean worldLighting,pointMaps,bodyOcclusion,independentBodies,externalLamps,staticField,ground,volumes;
 
         static boolean anchored() {
             var pack=net.irisshaders.iris.Iris.getCurrentPack().orElse(null);
@@ -183,6 +244,8 @@ public final class LocalLights {
                 staticField=shader.contains("omiyaFieldCamera");
                 bodyOcclusion=shader.contains("omiyaBodyOcclusion");
                 externalLamps=shader.contains("omiyaExternalLamp");
+                ground=shader.contains("omiyaProjectionCount");
+                volumes=shader.contains("omiyaWindowAtlas");
                 var options=pack.getShaderPackOptions();
                 independentBodies=options.getOptionSet().isBooleanOption("OMIYA_INDEPENDENT_BODIES")
                         && options.getOptionValues().getBooleanValueOrDefault("OMIYA_INDEPENDENT_BODIES");
@@ -211,6 +274,7 @@ public final class LocalLights {
             else if (!anchored || level!=lastLevel || tableOrigin.distanceToSqr(camera)>128*128) tableOrigin=blockOrigin(camera);
             anchored=useAnchor;
             slots.clear();
+            projections=0;
             lampOwners.clear();
             worldCount=0;
             worldSelection.begin(camera);
@@ -232,8 +296,13 @@ public final class LocalLights {
                 nearby.clear();
                 sources.clear(Long.MIN_VALUE);
                 panels.clear();
+                windows.clear();
+                cars.clear();
+                windowAtlas.close();
             }
+            windowAtlas.beginFrame();
             fixedLamps.beginFrame();
+            BodyDraw.litCabins.clear();
             if (level != null) {
                 doorShadows = HAS_DOORS && DoorOcclusion.INSTANCE.enabled();
                 if (doorShadows) {
@@ -281,10 +350,12 @@ public final class LocalLights {
                     if (!panel.entity.isRemoved() && (!anchored || PackCoordinates.worldLighting || panel.transform!=WORLD))
                         PanelLights.collect(panel.entity, panel.transform, partial);
                 }
+                if (PackCoordinates.ground) for (var row:windows.values()) row.project(partial);
                 for (int i=0; i<Math.min(CABINS,nearby.size()); i++) nearby.get(i).uploadShell();
-                if (TRACE && !slots.isEmpty() && System.nanoTime()-lastTrace>250_000_000L) {
+                if (TRACE && System.nanoTime()-lastTrace>250_000_000L) {
                     lastTrace=System.nanoTime();
-                    System.out.println("[omiya.emitters] "+slots.size()+" sources");
+                    System.out.println("[omiya.emitters] regular="+(slots.size()-projections)+" projected="+projections
+                            +" cabins="+BodyDraw.litCabins.size()+" world="+worldEnabled+" ground="+PackCoordinates.ground);
                 }
             }
             fixedLamps.endFrame();
@@ -299,6 +370,8 @@ public final class LocalLights {
 
     private static void scan(ClientLevel level) {
         nearby.clear();
+        windows.clear();
+        cars.clear();
         sources.beginScan(level.getGameTime());
         panels.clear();
         int centerX = Mth.floor(camera.x) >> 4;
@@ -361,6 +434,9 @@ public final class LocalLights {
 
     static void trackPanel(net.minecraft.world.level.block.entity.BlockEntity be,Transform transform) {
         panels.add(new Panel(be,transform));
+        var id=transform.bodyId();
+        if (id!=null && !windows.containsKey(id) && PanelLights.hasBakedStrips(be))
+            windows.put(id,new WindowLight(transform));
     }
 
     static void collectChunk(LevelChunk chunk, Transform transform) {
@@ -368,6 +444,9 @@ public final class LocalLights {
         if (transform!=WORLD)
             for (var pos : BlockOpticsIndex.candidates(chunk)) trackOptics(chunk.getLevel(), pos, transform);
         for (var be : chunk.getBlockEntities().values()) {
+            if (transform.bodyId()!=null && be instanceof jp.omiyalab.trainlighting.vehicle.PlacedDoors.Holder holder
+                    && holder.omiya$doors()!=null && holder.omiya$doors().owner==be)
+                cars.put(transform.bodyId(),holder.omiya$doors());
             if (HAS_PANELS && PanelLights.isPanel(be)) {
                 trackPanel(be, transform);
             }
@@ -411,6 +490,17 @@ public final class LocalLights {
         var beam=direction==null ? world.beam : new Vector4f((float)direction.x,(float)direction.y,(float)direction.z,world.beam.w);
         mountedSlots.add(new Slot(mount.point(point,world.position.w),world.color,beam,world.lensRadius,
                 world.vanillaLight,world.shellSlot,world.clearance,world.fixedSlot,tangent,world.fixedMode,world.pointRangeScale,mount.index(),world.rectangle));
+    }
+
+    // Reuse the indexed light table and the existing per-body pose. The reserved
+    // beam tags bypass disk shadow maps, door rays and the cabin volume.
+    static void projectGround(Transform body,Vec3 local,float partial,int rgb,float intensity,float radius,Vec3 axis,float tag) {
+        var center=body.point(local,partial);
+        var normal=body.point(local.add(axis),partial).subtract(center).normalize();
+        var color=new Vector4f(CabinField.linear(rgb>>16),CabinField.linear(rgb>>8),CabinField.linear(rgb),intensity);
+        var beam=new Vector4f(normal.toVector3f(),tag);
+        addSlot(new Slot(tablePosition(center,radius),color,beam,0,false),body,local,axis,DEFAULT_X,partial,true);
+        projections++;
     }
 
     static void addRotorLamp(Transform transform, Vec3 local, float partial, int rgb, float intensity,

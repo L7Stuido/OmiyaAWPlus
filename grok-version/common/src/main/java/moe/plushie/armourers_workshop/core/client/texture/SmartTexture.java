@@ -41,6 +41,8 @@ public class SmartTexture extends ReferenceCounted {
     private final SkinTextureProperties properties;
     private final TextureAlphaMask alphaMask;
     private final boolean glazing;
+    private IRenderType windowMesh;
+    private IRenderType windowCube, windowCubeCull;
     private final TextureAnimationController animationController;
 
     private final Map<OpenResourceKey, ByteBuf> buffers;
@@ -117,6 +119,24 @@ public class SmartTexture extends ReferenceCounted {
 
     public boolean isGlazing() {
         return glazing;
+    }
+
+    public boolean isGlazing(IRenderType type) {
+        return glazing || type == windowMesh || type == windowCube || type == windowCubeCull;
+    }
+
+    public IRenderType windowCube(boolean cull) {
+        if (cull) {
+            if (windowCubeCull == null) windowCubeCull = create(it -> SkinRenderTypes.windowCube(it.location(), true));
+            return windowCubeCull;
+        }
+        if (windowCube == null) windowCube = create(it -> SkinRenderTypes.windowCube(it.location(), false));
+        return windowCube;
+    }
+
+    public IRenderType windowMesh() {
+        if (windowMesh == null) windowMesh = create(it -> SkinRenderTypes.windowMesh(it.location()));
+        return windowMesh;
     }
 
     public boolean isTranslucent() {

@@ -8,10 +8,12 @@ import moe.plushie.armourers_workshop.core.skin.serializer.io.IOConsumer;
 import moe.plushie.armourers_workshop.core.skin.serializer.io.IODataObject;
 import moe.plushie.armourers_workshop.core.skin.serializer.io.IOFunction;
 import moe.plushie.armourers_workshop.core.utils.OpenDirection;
+import moe.plushie.armourers_workshop.core.utils.JsonSerializer;
 import moe.plushie.armourers_workshop.core.utils.OpenPrimitive;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -24,21 +26,50 @@ import java.util.function.Supplier;
  * <a href="https://github.com/JannisX11/blockbench/blob/master/js/io/formats/bbmodel.js">bbmodel.js</a>
  */
 public class BlockBenchPackReader {
+    public static final int MAX_MODEL_BYTES = 50 * 1024 * 1024;
 
     protected final String name;
     protected final PackResourceSet resourceSet;
+    private final java.nio.file.Path projectRoot;
 
     public BlockBenchPackReader(File file) throws IOException {
+        this(file,null);
+    }
+
+    public BlockBenchPackReader(File file,java.nio.file.Path projectRoot) throws IOException {
+        this.projectRoot = projectRoot;
         this.name = file.getName();
         this.resourceSet = new PackResourceSet(file);
     }
 
     public BlockBenchPack readPack() throws IOException {
-        var modelObject = PackObject.from(resourceSet.findResource("(.*)\\.bbmodel"));
-        if (modelObject != null) {
-            return parsePackObject(modelObject);
+        var model = resourceSet.findResource("(.*)\\.bbmodel$");
+        if (model == null) throw new IOException("error.bb.loadModel.noModel");
+        // Apply the same bound to files, directory entries and inflated archive entries.
+        try (var input = model.inputStream()) {
+            var bytes = input.readNBytes(MAX_MODEL_BYTES + 1);
+            if (bytes.length > MAX_MODEL_BYTES) throw new IOException("单个 bbmodel 超过 50 MiB");
+            var object = JsonSerializer.readFromStream(new ByteArrayInputStream(bytes));
+            if (projectRoot != null) resolveVehicleFiles(new PackObject(object).jsonValue());
+            return parsePackObject(new PackObject(object));
         }
-        throw new IOException("error.bb.loadModel.noModel");
+    }
+
+    private void resolveVehicleFiles(com.google.gson.JsonElement element) throws IOException {
+        if (element.isJsonArray()) {
+            for (var child : element.getAsJsonArray()) resolveVehicleFiles(child);
+        }
+        if (!element.isJsonObject()) return;
+        var json = element.getAsJsonObject();
+        var file = json.get("file");
+        if (file != null && file.isJsonPrimitive() && !file.getAsString().isBlank()) {
+            String key = file.getAsString();
+            var path = projectRoot.resolve(key).normalize();
+            if (!key.startsWith("sounds/") || !key.endsWith(".ogg") || !path.startsWith(projectRoot.resolve("sounds"))
+                    || !java.nio.file.Files.isRegularFile(path)) throw new IOException("整车工程缺少声音 "+key);
+            json.addProperty("file",path.toAbsolutePath().toString());
+        }
+        for (var entry : json.entrySet()) resolveVehicleFiles(entry.getValue());
     }
 
     protected BlockBenchPack parsePackObject(PackObject object) throws IOException {
@@ -122,7 +153,9 @@ public class BlockBenchPackReader {
                             builder2.texture(it2.intValue());
                         }
                     });
-                    builder.addFace(key, builder2.build());
+                    var face = builder2.build();
+                    value.at("omiya_cabin_light", it -> face.cabinLight = cabinLight(it));
+                    builder.addFace(key, face);
                 });
             });
             case "locator" -> parseElementObject(BlockBenchLocator.Builder::new, builder -> {
@@ -287,7 +320,15 @@ public class BlockBenchPackReader {
                 builder.texture(it.intValue());
             }
         });
-        return builder.build();
+        var face = builder.build();
+        object.at("omiya_cabin_light", it -> face.cabinLight = cabinLight(it));
+        return face;
+    }
+
+    private static int cabinLight(PackObject input) throws IOException {
+        float value = input.floatValue();
+        if (!Float.isFinite(value) || value < 0 || value > 1) throw new IOException("omiya_cabin_light 范围 0..1");
+        return Math.round(value * 239);
     }
 
     public String name() {

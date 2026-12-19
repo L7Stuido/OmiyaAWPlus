@@ -24,6 +24,7 @@ abstract class IrisCabinSamplers {
         samplers.addDynamicSampler(TextureType.TEXTURE_2D, LocalLights::lightTexture, null, "omiyaLights");
         samplers.addDynamicSampler(TextureType.TEXTURE_2D, LocalLights::fixedLampTexture, null, "omiyaFixedRoundMaps");
         samplers.addDynamicSampler(TextureType.TEXTURE_3D, LocalLights::fieldAtlas, null, "omiyaCabinFields");
+        samplers.addDynamicSampler(TextureType.TEXTURE_3D, LocalLights::windowTexture, null, "omiyaWindowAtlas");
         samplers.addDynamicSampler(TextureType.TEXTURE_2D, LocalLights::cabinTable, null, "omiyaCabinTable");
         samplers.addDynamicSampler(TextureType.TEXTURE_2D, LocalLights::doorTexture, null, "omiyaDoors");
         samplers.addDynamicSampler(TextureType.TEXTURE_2D, LocalLights::extraShellPoses, null, "omiyaExtraShellPoses");

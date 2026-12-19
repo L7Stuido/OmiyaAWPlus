@@ -395,10 +395,10 @@ public class BuilderDoorPanel extends BaseDialog {
         top+=17;
     }
     private void addRow(UIView view) {controls.add(view);scroll.addSubview(view);}
-    static UILabel label(String text,CGRect frame) {
+    public static UILabel label(String text,CGRect frame) {
         var l=new UILabel(frame);l.setText(new NSString(text));l.setTextColor(UIColor.WHITE);return l;
     }
-    static UIButton button(String text,CGRect frame,Runnable run) {
+    public static UIButton button(String text,CGRect frame,Runnable run) {
         var b=new UIButton(frame);
         var font=Minecraft.getInstance().font;
         var display=font.width(text)>frame.width-6 ? font.plainSubstrByWidth(text,Math.max(1,(int)frame.width-6-font.width("…")))+"…" : text;

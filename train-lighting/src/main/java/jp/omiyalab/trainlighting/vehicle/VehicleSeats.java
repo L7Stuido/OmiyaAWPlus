@@ -26,6 +26,20 @@ public final class VehicleSeats {
 
     private VehicleSeats() {}
 
+    public static int driverSeat(ServerLevel level, BlockPos anchor) {
+        if (anchor == null || !level.hasChunkAt(anchor)) return 0;
+        return level.getBlockEntity(anchor) instanceof PlacedDoors.Holder owner ? owner.omiya$driverSeat() : 0;
+    }
+
+    public static BlockPos occupiedCab(ServerPlayer player) {
+        if (!(player.getVehicle() instanceof SeatEntity seat)) return null;
+        int index = seat.getPersistentData().getInt(SEAT);
+        var anchor = seat.getBlockPos();
+        if (index <= 0 || anchor == null || !player.serverLevel().hasChunkAt(anchor)) return null;
+        if (!(player.serverLevel().getBlockEntity(anchor) instanceof PlacedDoors.Holder owner)) return null;
+        return index == owner.omiya$driverSeat() || index == owner.omiya$rearDriverSeat() ? anchor : null;
+    }
+
     /** Ordered cushion centers. The first seat has command/API number 1. */
     public static List<Vec3> positions(ServerLevel level, BlockPos anchor) {
         var vehicle = level.isLoaded(anchor) ? PlacedDoors.at(level,anchor) : null;

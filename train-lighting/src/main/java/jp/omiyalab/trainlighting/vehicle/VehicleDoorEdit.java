@@ -64,12 +64,10 @@ public record VehicleDoorEdit(BlockPos port,String skin,UUID transfer,int index,
         var level = player.level();
         var vehicle = PlacedDoors.at(level,pos);
         if (vehicle == null || vehicle.model.doors.isEmpty() || !level.mayInteract(player,pos) || !withinReach(player,pos)) return false;
-        boolean edit = wrench(player);
-        if (!edit && !player.getMainHandItem().isEmpty()) return false;
+        if (!player.getMainHandItem().isEmpty()) return false;
         var hit = vehicle.pick(player,level.getGameTime());
         if (hit != null && hit.isSeat()) return false;
-        if (edit && player.mayBuild()) VehicleDoorClient.edit(vehicle,pos,hit == null ? "" : hit.door());
-        else if (!edit && hit != null) PacketDistributor.sendToServer(new Manual(pos.immutable()));
+        if (hit != null) PacketDistributor.sendToServer(new Manual(pos.immutable()));
         else return false;
         return true;
     }

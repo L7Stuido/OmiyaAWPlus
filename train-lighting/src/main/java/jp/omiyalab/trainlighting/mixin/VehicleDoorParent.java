@@ -1,6 +1,7 @@
 package jp.omiyalab.trainlighting.mixin;
 
 import jp.omiyalab.trainlighting.vehicle.PlacedDoors;
+import jp.omiyalab.trainlighting.vehicle.SurfaceState;
 import jp.omiyalab.trainlighting.vehicle.VehicleDoorSync;
 import moe.plushie.armourers_workshop.api.core.IDataSerializer;
 import moe.plushie.armourers_workshop.api.core.IDataSerializerKey;
@@ -18,7 +19,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.util.List;
 
 @Mixin(value=SkinnableBlockEntity.class,remap=false)
-abstract class VehicleDoorParent extends net.minecraft.world.level.block.entity.BlockEntity implements PlacedDoors.Holder {
+abstract class VehicleDoorParent extends net.minecraft.world.level.block.entity.BlockEntity implements PlacedDoors.Holder, SurfaceState.Holder,
+        jp.omiyalab.trainlighting.assembly.AssemblyRecovery.Parent,
+        moe.plushie.armourers_workshop.core.skin.door.IntegratedDoorSample.Source {
+    public CompoundTag omiya$sampleSurface() { return omiya$surface().save(); }
+    @Unique private static final IDataSerializerKey<CompoundTag> omiya$surfaceKey =
+            IDataSerializerKey.create(SurfaceState.KEY,ExtraCodecs.COMPOUND_TAG,null);
+    @Unique private SurfaceState omiya$paint;
+    public SurfaceState omiya$surface() {
+        if (omiya$paint==null) omiya$paint=new SurfaceState((SkinnableBlockEntity)(Object)this);
+        return omiya$paint;
+    }
     private VehicleDoorParent(net.minecraft.world.level.block.entity.BlockEntityType<?> type, BlockPos pos, net.minecraft.world.level.block.state.BlockState state) { super(type,pos,state); }
     @Unique private static final IDataSerializerKey<CompoundTag> omiya$motionKey =
             IDataSerializerKey.create("OmiyaDoorMotion",ExtraCodecs.COMPOUND_TAG,null);
@@ -34,15 +45,38 @@ abstract class VehicleDoorParent extends net.minecraft.world.level.block.entity.
     @Unique private boolean omiya$legacyRead;
 
     @Unique private boolean omiya$indexed;
+    @Unique private static final IDataSerializerKey<CompoundTag> omiya$mountsKey =
+            IDataSerializerKey.create("OmiyaAssemblyMounts",ExtraCodecs.COMPOUND_TAG,null);
+    @Unique private CompoundTag omiya$mounts;
+    @Unique private long omiya$assemblyTick = Long.MIN_VALUE;
+    @Unique private int omiya$bindingAttempts;
+
+    @Override
+    public int omiya$driverSeat() {
+        return omiya$mounts == null ? 0 : omiya$mounts.getInt("DriverSeat");
+    }
+    @Override
+    public int omiya$rearDriverSeat() {
+        return omiya$mounts == null ? 0 : omiya$mounts.getInt("RearDriverSeat");
+    }
+    @Unique private boolean omiya$mountsIndexed;
 
     @Unique private void omiya$index() {
         var parent = (SkinnableBlockEntity)(Object)this;
+        if (omiya$mounts!=null && !omiya$mountsIndexed && getLevel()!=null && parent.isParent()) {
+            jp.omiyalab.trainlighting.assembly.AssemblyClearance.update(this,omiya$mounts,true);
+            omiya$mountsIndexed=true;
+        }
         if (!omiya$indexed && omiya$hasDoorCells() && parent.getLevel()!=null && parent.isParent()) {
             omiya$indexed=jp.omiyalab.trainlighting.vehicle.DoorOverlap.register(parent);
         }
     }
 
     @Unique private void omiya$unindex() {
+        if (omiya$mountsIndexed) {
+            jp.omiyalab.trainlighting.assembly.AssemblyClearance.update(this,omiya$mounts,false);
+            omiya$mountsIndexed=false;
+        }
         if (!omiya$indexed) return;
         jp.omiyalab.trainlighting.vehicle.DoorOverlap.remove((SkinnableBlockEntity)(Object)this);
         omiya$indexed=false;
@@ -167,6 +201,10 @@ abstract class VehicleDoorParent extends net.minecraft.world.level.block.entity.
 
     @Inject(method="abi$readAdditionalData",at=@At("RETURN"))
     private void omiya$read(IDataSerializer serializer, CallbackInfo ci) {
+        if (omiya$mountsIndexed) omiya$unindex();
+        omiya$mounts=serializer.read(omiya$mountsKey);
+        omiya$bindingAttempts=0;
+        if (((SkinnableBlockEntity)(Object)this).isParent()) omiya$surface().load(serializer.read(omiya$surfaceKey));
         omiya$ports=serializer.read(PlacedDoors.PORTS);
         var incoming=serializer.read(omiya$motionKey);
         omiya$present=serializer.read(PlacedDoors.PRESENT);
@@ -206,6 +244,11 @@ abstract class VehicleDoorParent extends net.minecraft.world.level.block.entity.
     private void omiya$write(IDataSerializer serializer, CallbackInfo ci) {
         var owner=(SkinnableBlockEntity)(Object)this;
         if(!owner.isParent()) return;
+        if (omiya$mounts!=null) serializer.write(omiya$mountsKey,omiya$mounts);
+        if (omiya$paint!=null) {
+            var data=omiya$paint.save();
+            if (!data.isEmpty()) serializer.write(omiya$surfaceKey,data);
+        }
         var data=omiya$pending;
         if(omiya$present || omiya$vehicle!=null) serializer.write(PlacedDoors.PRESENT,true);
         if(omiya$vehicle!=null && owner.getLevel()!=null) data=omiya$snapshot(VehicleDoorSync.animationTick(owner.getLevel()));
@@ -221,9 +264,35 @@ abstract class VehicleDoorParent extends net.minecraft.world.level.block.entity.
 
     @Inject(method="parentTick",at=@At("RETURN"))
     private void omiya$tick(CallbackInfo ci) {
+        if (omiya$mounts != null && !getLevel().isClientSide) omiya$assemblyTick = getLevel().getGameTime();
+        omiya$updateVehicle();
+    }
+
+    public void omiya$finishAssembly(long tick) {
+        if (omiya$mounts == null) return;
+        if (omiya$assemblyTick != tick) {
+            omiya$assemblyTick = tick;
+            omiya$updateVehicle();
+        }
+        if (tick % 5 == 0 && omiya$bindingAttempts < 40 && !omiya$mounts.getBoolean("BrakeChecked")
+                && net.neoforged.fml.ModList.get().isLoaded("railbrakes")) {
+            omiya$bindingAttempts++;
+            if (jp.omiyalab.trainlighting.assembly.BrakeCoupling.recover(this,omiya$mounts)) {
+                omiya$mounts.putBoolean("BrakeChecked",true);
+                setChanged();
+            }
+        }
+    }
+
+    @Unique private void omiya$updateVehicle() {
+        omiya$surface().tick();
         var vehicle=omiya$doors();
         omiya$index();
-        if(vehicle!=null) vehicle.tick();
+        if(vehicle!=null && vehicle.needsServerTick()) vehicle.tick();
+        if (omiya$mounts != null && omiya$mounts.contains("Master")
+                && getLevel() instanceof net.minecraft.server.level.ServerLevel level
+                && level.getGameTime() % 4 == 0 && net.neoforged.fml.ModList.get().isLoaded("reverser_addon"))
+            jp.omiyalab.trainlighting.assembly.CabReadings.update(level,getBlockPos(),omiya$mounts);
     }
     public List<String> doorGroupsAt(BlockPos port) {
         if (omiya$vehicle != null) return omiya$vehicle.groupsAt(port);

@@ -14,7 +14,18 @@ import jp.omiyalab.trainlighting.mixin.IrisBufferLayers;
 /** The source of a queued object and the source of the active draw are independent. Render thread only. */
 public final class BodyDraw {
     private static int submitting, drawing;
-    private static Runnable changed;
+    static final it.unimi.dsi.fastutil.ints.IntOpenHashSet litCabins=new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
+    public static boolean cabinLit() { return drawing!=0 && litCabins.contains(drawing); }
+    private static Runnable changed,climateChanged,windChanged;
+    private static long weather;
+
+    public static long weather(long next) {
+        long old=weather;
+        weather=next;
+        if ((int)old!=(int)next && climateChanged!=null) climateChanged.run();
+        if (old>>>32!=next>>>32 && windChanged!=null) windChanged.run();
+        return old;
+    }
     private record Batch(RenderType type,int owner) {}
     private static final LinkedHashMap<Batch,RenderType> bodyTypes = new LinkedHashMap<>(64,.75f,true);
     private static final ArrayDeque<Integer> outerDraws = new ArrayDeque<>();
@@ -30,6 +41,8 @@ public final class BodyDraw {
         return previous;
     }
     public static void register(DynamicUniformHolder uniforms) {
+        uniforms.uniform1i("omiyaClimate", () -> (int)weather, listener -> climateChanged=listener);
+        uniforms.uniform1i("omiyaWindSnow", () -> (int)(weather>>>32), listener -> windChanged=listener);
         uniforms.uniform1i("omiyaBodyDraw", () -> drawing, listener -> changed = listener);
     }
     public static int overrideDraw(int owner) {

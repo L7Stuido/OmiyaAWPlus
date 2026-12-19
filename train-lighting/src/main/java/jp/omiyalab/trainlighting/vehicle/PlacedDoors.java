@@ -26,6 +26,8 @@ public final class PlacedDoors {
     public static final IDataSerializerKey<CompoundTag> PORTS = IDataSerializerKey.create(
             "OmiyaDoorPorts", moe.plushie.armourers_workshop.core.utils.ExtraCodecs.COMPOUND_TAG, null);
     public interface Holder extends IntegratedDoorEndpoint {
+        int omiya$driverSeat();
+        int omiya$rearDriverSeat();
         PlacedDoors omiya$doors();
         boolean omiya$hasDoorCells();
         void omiya$refreshDoors();
@@ -270,6 +272,15 @@ public final class PlacedDoors {
         if (state.moving() && state.tick(level.getGameTime(),this::obstructed)) changed();
     }
 
+    /**
+     * Server parent ticks also handle surface state and assembly recovery. A
+     * restored vehicle with no moving door has no door work to perform until a
+     * cable or manual input changes its state.
+     */
+    public boolean needsServerTick() {
+        return !restored || state.moving();
+    }
+
     public void manual(String door, Player player) {
         if (state.manual(door, owner.getLevel().getGameTime())) {
             changed();
@@ -422,6 +433,7 @@ public final class PlacedDoors {
         }
     }
 
+    public static final ThreadLocal<Boolean> PICK_EQUIPMENT=new ThreadLocal<>();
     public static final ThreadLocal<SkinnableBlockEntity> IGNORED_OUTLINE=new ThreadLocal<>();
 
     public synchronized VoxelShape shape(BlockPos pos, boolean outline) {

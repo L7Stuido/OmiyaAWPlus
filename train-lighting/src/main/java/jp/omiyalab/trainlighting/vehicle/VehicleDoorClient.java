@@ -21,10 +21,11 @@ import net.neoforged.neoforge.client.event.RenderHighlightEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 public final class VehicleDoorClient {
-    private record Bone(String door,String name,SkinAnimationTransform transform,OpenTransform3f base,
+    private record Bone(String name,SkinAnimationTransform transform,OpenTransform3f base,
                         SkinAnimationPose closed,SkinAnimationPose open) {}
+    private record DoorBones(VehicleDoorModel.Spec spec, Bone[] bones) {}
     private static final Map<AnimationManager,WeakReference<PlacedDoors>> OWNERS=new WeakHashMap<>();
-    private static final Map<BakedSkin,Map<VehicleDoorModel,List<Bone>>> BONES=new WeakHashMap<>();
+    private static final Map<BakedSkin,Map<VehicleDoorModel,DoorBones[]>> BONES=new WeakHashMap<>();
     private VehicleDoorClient() {}
 
     public static void bind(AnimationManager manager,SkinnableBlockEntity owner) {
@@ -43,31 +44,39 @@ public final class VehicleDoorClient {
         if(vehicle.skin!=skin.skin() && !skin.identifier().equals(vehicle.databaseSkinId)) return;
         var model=vehicle.model;
         var perSkin=BONES.computeIfAbsent(skin,ignored->new WeakHashMap<>());
-        var bones=perSkin.computeIfAbsent(model,ignored->{
-            var list=new ArrayList<Bone>();
-            collect(skin.parts(),model,list);
-            return List.copyOf(list);
-        });
+        var groups=perSkin.get(model);
+        if(groups==null) {
+            var grouped=new LinkedHashMap<VehicleDoorModel.Spec,List<Bone>>();
+            collect(skin.parts(),model,grouped);
+            groups=grouped.entrySet().stream().map(e->new DoorBones(e.getKey(),e.getValue().toArray(Bone[]::new)))
+                    .toArray(DoorBones[]::new);
+            perSkin.put(model,groups);
+        }
         double now=VehicleDoorSync.animationTick(vehicle.owner.getLevel())+(double)partial;
-        for(var bone:bones) {
-            var spec=model.doors.get(bone.door);
-            boolean closing=vehicle.state.closing(bone.door);
-            double progress=vehicle.state.progress(bone.door,now);
-            SkinAnimationPose sample;
-            if (!closing && progress==0) sample=bone.closed;
-            else if (!closing && progress==1) sample=bone.open;
-            else sample=model.pose(model.clip(spec,closing),bone.name,bone.base,model.clipPosition(spec,closing,progress));
-            if(sample!=null) bone.transform.set(sample);
+        for(var group:groups) {
+            var spec=group.spec;
+            String id=spec.door().id();
+            boolean closing=vehicle.state.closing(id);
+            double progress=vehicle.state.progress(id,now);
+            boolean endpoint=!closing && (progress==0 || progress==1);
+            String clip=endpoint ? null : model.clip(spec,closing);
+            double position=endpoint ? 0 : model.clipPosition(spec,closing,progress);
+            // The baked skin may be shared across cars. Always restore its transforms.
+            for(var bone:group.bones) {
+                var sample=endpoint ? (progress==0 ? bone.closed : bone.open)
+                        : model.pose(clip,bone.name,bone.base,position);
+                if(sample!=null) bone.transform.set(sample);
+            }
         }
     }
 
-    private static void collect(List<BakedSkinPart> parts,VehicleDoorModel model,List<Bone> bones) {
+    private static void collect(List<BakedSkinPart> parts,VehicleDoorModel model,Map<VehicleDoorModel.Spec,List<Bone>> bones) {
         for(var part:parts) {
             var id=part.part().properties().get("omiya:blockbench_node");
             if(id!=null && part.part().transform() instanceof OpenTransform3f base) {
                 for(var spec:model.doors.values()) if(spec.roles().containsKey(id)) {
                     var transform=SkinAnimationTransform.of(part.transform());
-                    if(transform!=null) bones.add(new Bone(spec.door().id(),part.name(),transform,base,
+                    if(transform!=null) bones.computeIfAbsent(spec, ignored->new ArrayList<>()).add(new Bone(part.name(),transform,base,
                             model.pose(spec.door().openClip(),part.name(),base,0),
                             model.pose(spec.door().openClip(),part.name(),base,1)));
                 }
@@ -85,6 +94,22 @@ public final class VehicleDoorClient {
         var mc = Minecraft.getInstance();
         if (!event.isUseItem() || event.getHand()!=net.minecraft.world.InteractionHand.MAIN_HAND || mc.screen!=null
                 || mc.player==null || mc.player.isSpectator()) return;
+        if (VehicleDoorEdit.wrench(mc.player)) {
+            if (VehicleDoorTargets.routeEditor()) return;
+            VehicleDoorTargets.update(mc,1.0f);
+            var vehicle=VehicleDoorTargets.vehicle();
+            var door=vehicle==null?null:VehicleDoorTargets.hit(vehicle);
+            if (door!=null && !door.isSeat() && mc.player.mayBuild()) {
+                var port=net.minecraft.core.BlockPos.containing(vehicle.owner.getBlockPos().getCenter().add(door.bounds().getCenter()));
+                if (PlacedDoors.at(mc.level,port)!=vehicle) port=vehicle.owner.getBlockPos();
+                if (mc.level.mayInteract(mc.player,port)) {
+                    edit(vehicle,port,door.door());
+                    event.setSwingHand(true);
+                    event.setCanceled(true);
+                }
+            }
+            return;
+        }
         if (mc.player.getMainHandItem().isEmpty()) {
             if (WorkshopGlowInput.matches(mc.player, event.getHand())
                     && mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult block
@@ -125,6 +150,7 @@ public final class VehicleDoorClient {
             // placeholder is handled by VehicleDoorTargets.render instead.
             return;
         }
+        if (pointed==null && VehicleDoorEdit.wrench(client.player) && block!=vehicle.owner) return;
         if(pointed!=null && pointed!=vehicle) { event.setCanceled(true); return; }
         var hit=VehicleDoorTargets.hit(vehicle);
         var item=net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(client.player.getMainHandItem().getItem());
@@ -145,7 +171,7 @@ public final class VehicleDoorClient {
         if(hit==null && anchor==null) {
             if (block == vehicle.owner) {
                 jp.omiyalab.trainlighting.mixin.VehicleBlockOutline.draw(poses,event.getMultiBufferSource().getBuffer(RenderType.lines()),
-                        vehicle.owner.getShape(),pos.getX()-camera.x,pos.getY()-camera.y,pos.getZ()-camera.z,0,0,0,.4f);
+                        net.minecraft.world.phys.shapes.Shapes.block(),pos.getX()-camera.x,pos.getY()-camera.y,pos.getZ()-camera.z,0,0,0,.4f);
             }
             return;
         }

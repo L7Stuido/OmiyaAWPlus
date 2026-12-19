@@ -52,6 +52,7 @@ abstract class VehicleDoorSharedShape {
 
     @ModifyReturnValue(method="getShape(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/phys/shapes/CollisionContext;)Lnet/minecraft/world/phys/shapes/VoxelShape;",at=@At("RETURN"))
     private VoxelShape omiya$outline(VoxelShape original,BlockGetter getter,BlockPos pos,CollisionContext context) {
+        if (Boolean.TRUE.equals(PlacedDoors.PICK_EQUIPMENT.get())) return original;
         return getter instanceof Level level ? omiya$combine(original,level,pos,true) : original;
     }
 

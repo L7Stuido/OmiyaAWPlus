@@ -111,13 +111,7 @@ public class ChunkGeometryData implements ChunkVariable {
         // so we just need encode the geometry set at first call.
         var selectors = pending.computeIfAbsent(geometries, k -> new ArrayList<>());
         if (selectors.isEmpty()) {
-            var changes = _encodeGeometryData(geometries, streamIn.context());
-            changes.forEach((section, startIndex) -> {
-                // we record the once total at the start encode,
-                // and then record the total again at the end encode.
-                var endIndex = section.geometryTotal();
-                selectors.add(new ChunkGeometrySelector(section, startIndex, endIndex));
-            });
+            _encodeGeometryData(geometries, streamIn.context(), selectors);
         }
         // write all selector into the stream.
         streamIn.writeVarInt(selectors.size());
@@ -150,17 +144,25 @@ public class ChunkGeometryData implements ChunkVariable {
         section.writeToStream(stream);
     }
 
-    private LinkedHashMap<ChunkGeometrySection, Integer> _encodeGeometryData(SkinGeometrySet<?> geometries, ChunkContext context) throws IOException {
-        var changes = new LinkedHashMap<ChunkGeometrySection, Integer>();
+    private void _encodeGeometryData(SkinGeometrySet<?> geometries, ChunkContext context,
+                                     Collection<ChunkGeometrySelector> selectors) throws IOException {
+        // Surface names and baked light are indexed by the original geometry order.
+        // A-B-A must remain three runs even though both A runs share the same section.
+        ChunkGeometrySection current = null;
+        int start = 0;
         for (var geometry : geometries) {
             var geometryType = geometry.type();
             var geometryEncoder = _encoderByType(geometryType);
             var geometryOptions = geometryEncoder.begin(Objects.unsafeCast(geometry));
             var section = _mutableSectionAt(geometryType, geometryOptions, context);
-            changes.putIfAbsent(section, section.geometryTotal()); // section, startIndex
+            if (section != current) {
+                if (current != null) selectors.add(new ChunkGeometrySelector(current, start, current.geometryTotal()));
+                current = section;
+                start = section.geometryTotal();
+            }
             section.write(geometryEncoder, palette);
         }
-        return changes;
+        if (current != null) selectors.add(new ChunkGeometrySelector(current, start, current.geometryTotal()));
     }
 
     private Integer _key(ChunkGeometrySection section) {

@@ -811,6 +811,7 @@ public final class DoorEditorScreen extends Screen {
             if (!path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".bbmodel")) {
                 throw new IOException("not a .bbmodel file");
             }
+            if (Files.size(path)>ModelPayload.MAX_JSON_BYTES) throw new IOException("bbmodel 超过 50 MiB");
             byte[] compressed = ModelPayload.compress(Files.readString(path, StandardCharsets.UTF_8));
             BbModelLoader.load(compressed);
             String fileName = path.getFileName().toString();
@@ -859,6 +860,7 @@ public final class DoorEditorScreen extends Screen {
             if (!path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".bbmodel")) {
                 throw new IOException("not a .bbmodel file");
             }
+            if (Files.size(path)>ModelPayload.MAX_JSON_BYTES) throw new IOException("bbmodel 超过 50 MiB");
             String json = Files.readString(path, StandardCharsets.UTF_8);
             byte[] compressed = ModelPayload.compress(json);
             var imported = BbModelLoader.load(compressed);

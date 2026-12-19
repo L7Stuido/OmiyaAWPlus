@@ -25,9 +25,8 @@ import net.neoforged.neoforge.network.PacketDistributor;
 /** Splits large door definitions across several packets for multiplayer. */
 public final class DoorDefinitionUpload {
     public static final int CHUNK_BYTES = 28 * 1024;
-    private static final long MAX_TOTAL = ModelPayload.MAX_COMPRESSED_BYTES
-        + DoorDefinition.MAX_PARTS * (long) ModelPayload.MAX_COMPRESSED_BYTES
-        + 1024L * 1024L;
+    // Keep the aggregate independent of the per-model limit and number of attached parts.
+    private static final long MAX_TOTAL = 100L * 1024 * 1024;
     private static final Map<UUID, Assembly> ASSEMBLIES = new ConcurrentHashMap<>();
     private static final long ASSEMBLY_TTL_MS = 60_000L;
 
@@ -110,7 +109,7 @@ public final class DoorDefinitionUpload {
         private Assembly(UUID owner, BlockPos pos, int total) {
             this.owner = owner;
             this.pos = pos.immutable();
-            this.total = Math.max(1, Math.min(256, total));
+            this.total = Math.clamp(total, 1, Math.ceilDiv((int) MAX_TOTAL, CHUNK_BYTES));
             this.chunks = new ArrayList<>(java.util.Collections.nCopies(this.total, null));
         }
 

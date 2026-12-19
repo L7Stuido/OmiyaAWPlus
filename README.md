@@ -1,8 +1,10 @@
 # OmiyaAWPlus
 
+本页源码对应 SS43 0.3.41-link.22-tps1。车辆字段、示例和跨模组调用可在[旺宫车辆接口索引](https://github.com/L7Stuido/OmiyaVehicle)查阅。自有代码采用 [GPL-3.0-only](LICENSE)，[许可范围与第三方声明](LICENSING.md)。
+
 在 Blockbench 里做好车壳和门动画，就可以把整辆车导入 Minecraft，在站台上点门开关，或从驾驶室接线控制。项目基于 Armourer's Workshop，面向 Minecraft 1.21.1、NeoForge 和 SS43 的 Sable 物理车。整合版 JAR 包含时装工坊、OmiyaDoors 和 Omiya Train Lighting。
 
-**当前发行版为 0.3.37。** SS43 客户端更新包包含整合 JAR、Revelation 列车光影和配置。服主可以单独下载整合 JAR。[下载与安装说明](https://github.com/L7Stuido/OmiyaAWPlus/releases/tag/v0.3.37)
+**历史发行包 0.3.37** SS43 客户端更新包包含整合 JAR、Revelation 列车光影和配置。服主可以单独下载整合 JAR。[下载与安装说明](https://github.com/L7Stuido/OmiyaAWPlus/releases/tag/v0.3.37)
 
 ## 安装与导入
 

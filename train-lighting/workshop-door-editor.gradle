@@ -4,6 +4,7 @@ tasks.named('compileWorkshopPatch', JavaCompile) {
         include '**/builder/blockentity/AdvancedBuilderBlockEntity.java'
         include '**/core/data/SkinBlockPlaceContext.java', '**/core/block/SkinnableBlock.java'
         include '**/gui/advancedbuilder/AdvancedBuilderWindow.java'
+        include '**/gui/advancedbuilder/document/DocumentImporter.java'
         include '**/gui/advancedbuilder/panel/AdvancedCameraPanel.java', '**/gui/advancedbuilder/panel/AdvancedRightCardPanel.java'
         include '**/gui/advancedbuilder/panel/BuilderDoor*.java', '**/gui/advancedbuilder/panel/BuilderTransferRow.java', '**/client/render/AdvancedBuilderBlockRenderer.java'
         include '**/serializer/document/SkinDocumentExporter.java'

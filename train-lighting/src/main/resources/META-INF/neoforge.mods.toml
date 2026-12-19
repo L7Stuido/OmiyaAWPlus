@@ -1,9 +1,9 @@
 modLoader="javafml"
 loaderVersion="[4,)"
-license="All Rights Reserved"
+license="GPL-3.0-only"
 [[mods]]
 modId="omiya_train_lighting"
-version="0.3.37"
+version="0.3.41-link.22-tps1"
 displayName="Omiya Train Lighting"
 description="Local lighting for Iris shader packs with the Omiya lighting pass."
 [[mixins]]

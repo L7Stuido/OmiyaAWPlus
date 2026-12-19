@@ -59,6 +59,10 @@ RECEIVE = PREVIOUS_RECEIVE.replace('            illumination = omiyaLighting', '
             omiyaReceiverOwnerId=int(imageLoad(omiyaOwnerImg,refractedTexel).x);
 #endif
             illumination = omiyaLighting''')
+PRE_PROJECTION_RECEIVE = RECEIVE
+RECEIVE = RECEIVE.replace('illumination = omiyaLighting(receiver,face,sRGBToLinear(opaqueMaterial.rgb));',
+                          '''bool groundOnly = opaqueMaterial.a < .75;
+            illumination = omiyaLighting(receiver,face,sRGBToLinear(opaqueMaterial.rgb),groundOnly);''')
 ADD_LIGHT = 'sceneColor += (illumination * sRGB_2_Rec2020) * cabinTransmission;'
 MOVING_COLOR = '''{
         // Reject stale history, then align the current, jittered image to this output pixel.
@@ -222,6 +226,39 @@ const int colortex7Format = RGBA16UI;
         # Voxy passes are world geometry. Match the saturation of the original 16-bit target.
         source = re.sub(r'(^\s*materialOut.y = )([^;]+);', r'\1min(\2,65535u);', source, flags=re.M)
     return source
+
+
+def seated_history(name, source):
+    # The cab controls are separate panel entities, outside the historic shell material pass.
+    if 'uniform int omiyaSeatView;' in source:
+        return source
+    marker = 'uniform mat4 omiyaChangedDoorLights;'
+    source = change(source, marker, marker + '''
+uniform int omiyaSeatView;
+bool omiyaMovingDesk(vec3 viewPos) {
+    vec3 move = cameraPosition - previousCameraPosition;
+    return omiyaSeatView != 0 && dot(move,move) > 1e-8 && dot(viewPos,viewPos) < 6.25;
+}''')
+    if name.endswith('TemporalAA.frag'):
+        # The desk travels with the eye. Keep angular reprojection and a short,
+        # clipped history for subpixel marks without translating them down the track.
+        source = change(source, 'if(\n#ifndef OMIYA_WORLD_LIGHTING', '''bool desk = omiyaMovingDesk(end-eye);
+    if (desk) {
+        vec3 prior = transMAD(gbufferPreviousModelView, end);
+        if (prior.z >= -1e-4) return vec4(YCoCgToRGB(currData), 1.0);
+        vec3 ndc = projMAD(gbufferPreviousProjection, prior) / -prior.z;
+        motionVector = ndc.xy * 0.5 + 0.5 - screenCoord;
+    } else if(
+#ifndef OMIYA_WORLD_LIGHTING''')
+        source = change(source, 'mix(TAA_MAX_ACCUM_FRAMES,1.,omiyaMotion)',
+                        'desk ? 5. : mix(TAA_MAX_ACCUM_FRAMES,1.,omiyaMotion)')
+        return change(source, 'motionVectorOut = motionVector;',
+                      'motionVectorOut = omiyaMovingDesk(ScreenToViewPos(vec3(screenCoord, depth))) ? vec2(0.) : motionVector;')
+    source = change(source, 'vec3 prevWorldPos = worldPos +',
+                    'bool desk = omiyaMovingDesk(viewPos);\n    vec3 prevWorldPos = desk ? worldPos : worldPos +')
+    source = change(source, 'bool movingHull=', 'bool movingHull=!desk && ')
+    return change(source, 'mix(SSILVB_MAX_ACCUM_FRAMES,2.,omiyaMotion)',
+                  'desk ? 5. : mix(SSILVB_MAX_ACCUM_FRAMES,2.,omiyaMotion)')
 
 
 def stabilize_history(name, source):
@@ -392,14 +429,25 @@ def world_lighting_option(name, data):
             source = change(source, RECEIVER_IMAGE, door_source + '\nuniform vec3 omiyaSunDoorMin, omiyaSunDoorMax;\n' + RECEIVER_IMAGE)
         if SUN_DOOR not in source:
             source = change(source, '// Omiya sun occlusion end', '// Omiya sun occlusion end\n            ' + SUN_DOOR)
-    if name in ('program/post/TemporalAA.frag','program/diffuse/Accumulate.frag') and DOOR_HISTORY not in source:
+    if name in ('program/post/TemporalAA.frag','program/diffuse/Accumulate.frag') and 'bool omiyaDoorLightChanged(' not in source:
         pos = 'end' if 'TemporalAA' in name else 'worldPos'
         source = change(source, 'bool omiyaReject(', DOOR_HISTORY + 'bool omiyaReject(')
         source = change(source, '(omiyaReject(omiyaCabin0,omiyaPrevious0,eye,' + pos + ')||',
                         '(omiyaDoorLightChanged(' + pos + ')||omiyaReject(omiyaCabin0,omiyaPrevious0,eye,' + pos + ')||')
     if name in ('program/post/TemporalAA.frag','program/diffuse/Accumulate.frag'):
         source = stabilize_history(name, source)
-    return independent_receivers(name, source).encode('utf8')
+    source = independent_receivers(name, source)
+    if name == 'program/CombineLighting.frag' and 'uniform int omiyaProjectionCount;' not in source:
+        source = change(source, RECEIVER_IMAGE, RECEIVER_IMAGE + '\nuniform int omiyaProjectionCount;')
+        source = change(source, 'imageStore(omiyaReceiverImg, texelPos,', '''#ifndef OMIYA_WORLD_LIGHTING
+    // Alpha 1/2 means terrain: only evaluate mounted ground projections.
+    if (!omiyaVehicleReceiver && omiyaProjectionCount > 0)
+        opaqueMaterial = packUnorm4x8(vec4(loadAlbedo(texelPos).rgb,.5));
+#endif
+    imageStore(omiyaReceiverImg, texelPos,''')
+    if name in ('program/post/TemporalAA.frag','program/diffuse/Accumulate.frag'):
+        source = seated_history(name, source)
+    return source.encode('utf8')
 
 
 def correct_indirect_filter(source):
@@ -556,6 +604,74 @@ DISPLAY_VERTEX = '''if (gl_MultiTexCoord1.y == 4096.0 && gl_MultiTexCoord1.x == 
 DISPLAY_COLOR = 'if (materialID == 61256u) sceneOut = albedo * 1.2;'
 
 
+SURFACE_FRAGMENTS = ('program/gbuffers/Entities.frag', 'program/gbuffers/Block.frag')
+LEGACY_SURFACE_VERTEX = '''if (gl_MultiTexCoord1.x >= 8448.0 && gl_MultiTexCoord1.x <= 9200.0 &&
+        gl_MultiTexCoord1.y >= 8192.0 && gl_MultiTexCoord1.y <= 12272.0) {
+        uvec2 layer = uvec2(gl_MultiTexCoord1.xy) - uvec2(8192u);
+        materialID = 61300u + ((layer.x >> 8u) - 1u) * 16u + (layer.y >> 8u);
+        lightmap = saturate((vec2(layer & uvec2(255u)) - 8.0) * rcp(232.0));
+    }'''
+LEGACY_SURFACE_FRAGMENT = '''if (materialID >= 61300u && materialID < 61348u) {
+        uint surfaceKind = (materialID - 61300u) / 16u;
+        float moisture = float((materialID - 61300u) % 16u) / 15.0;
+        float smoothness = surfaceKind == 0u ? mix(0.18, 0.52, moisture)
+                         : surfaceKind == 1u ? mix(0.06, 0.35, moisture)
+                         : mix(0.45, 0.92, moisture);
+        materialOut.y = 0u;
+        materialOut.z = Pack2x8U(vec2(smoothness, 0.035));
+        materialOut.w = 0u;
+        albedoOut.rgb *= 1.0 - moisture * 0.12;
+    }'''
+
+
+SURFACE_VERTEX = '''omiyaCoating = vec3(0.0);
+    uvec2 packedUV = uvec2(gl_MultiTexCoord1.xy);
+    if ((packedUV.y & 16384u) != 0u) {
+        lightmap = saturate((vec2(packedUV & uvec2(255u)) - 8.0) * rcp(232.0));
+        uint coat = (packedUV.x >> 8u) | ((packedUV.y >> 8u) << 7u);
+        uint side = (coat >> 10u) & 7u;
+        uint amounts = side < 4u ? uint(omiyaClimate) : uint(omiyaWindSnow);
+        float snow = float((amounts >> ((side & 3u) * 8u)) & 255u) / 255.0;
+        float dust = float((uint(omiyaClimate) >> 16u) & 255u) / 255.0;
+        omiyaCoating = vec3(min(1.0, snow * float((coat >> 5u) & 31u) / 15.0),
+                            dust * float(coat & 31u) / 31.0, float(uint(omiyaClimate) >> 24u) / 255.0);
+    }'''
+PRE_SMOOTH_SURFACE = '''if (any(greaterThan(omiyaCoating, vec3(0.0))) && albedoOut.a > 0.995) {
+        vec2 surfaceSpec = Unpack2x8U(materialOut.z);
+        float grain = fract(52.982 * fract(dot(floor(texCoord * 2048.0), vec2(0.06711, 0.00584))));
+        float snowCover = clamp(omiyaCoating.x * (0.76 + 0.24 * grain), 0.0, 0.94);
+        float dustCover = omiyaCoating.y * (0.44 + 0.30 * grain);
+        float waterFilm = omiyaCoating.z * (1.0 - snowCover);
+        vec3 paint = mix(albedoOut.rgb, vec3(0.37, 0.29, 0.21), dustCover);
+        albedoOut.rgb = mix(paint * (1.0 - 0.11 * waterFilm), vec3(0.86, 0.90, 0.94), snowCover);
+        float gloss = mix(surfaceSpec.r, 0.13, dustCover);
+        gloss = mix(gloss, max(gloss, 0.44), 0.65 * waterFilm);
+        float deposits = max(snowCover, dustCover);
+        materialOut.z = Pack2x8U(vec2(mix(gloss, 0.17, snowCover),
+                                      deposits > 0.5 ? 0.035 : surfaceSpec.g));
+    }'''
+
+
+SURFACE_FRAGMENT = PRE_SMOOTH_SURFACE.replace(
+    'float grain = fract(52.982 * fract(dot(floor(texCoord * 2048.0), vec2(0.06711, 0.00584))));',
+    '''vec2 phase = texCoord * 145.0;
+        float grain = 0.5 + 0.25 * (sin(phase.x + phase.y) + sin(phase.x * 0.7 - phase.y * 1.3));''').replace(
+    '0.44 + 0.30 * grain', '0.55 + 0.08 * grain').replace(
+    'deposits > 0.5 ? 0.035 : surfaceSpec.g', 'mix(surfaceSpec.g, 0.035, smoothstep(0.15, 0.85, deposits))')
+
+def patch_surface_fragment(source):
+    source = source.replace(PRE_SMOOTH_SURFACE, SURFACE_FRAGMENT)
+    source = source.replace(LEGACY_SURFACE_FRAGMENT + '\n    ', '')
+    if SURFACE_FRAGMENT not in source:
+        source = change(source, 'flat in uint materialID;', 'flat in uint materialID;\nflat in vec3 omiyaCoating;')
+        anchor = '#ifndef OMIYA_WORLD_LIGHTING\n    if (omiyaBodyDraw!=0) materialOut.y=omiyaEncodeMaterial(materialOut.y);'
+        # A clean Revelation build adds body ownership after this pass.
+        end = source.index(anchor) if anchor in source else source.rindex('}')
+        source = source[:end] + SURFACE_FRAGMENT + '\n' + source[end:]
+    require_once(source, SURFACE_FRAGMENT)
+    return source
+
+
 def patch_lens_source(name, source):
     source = source.replace('if (omiyaVehicleReceiver && materialID > 61000u', 'if (materialID > 61000u')
     if name == LENS_FILES[2]:
@@ -571,6 +687,12 @@ def patch_lens_source(name, source):
     if display not in source:
         source = change(source, addition, addition + '\n    ' + display)
     require_once(source, display)
+    if name in LENS_FILES[:2]:
+        source = source.replace('\n    ' + LEGACY_SURFACE_VERTEX, '')
+        if SURFACE_VERTEX not in source:
+            source = change(source, 'flat out uint materialID;', 'flat out uint materialID;\nflat out vec3 omiyaCoating;\nuniform int omiyaClimate;\nuniform int omiyaWindSnow;')
+            source = change(source, display, display + '\n    ' + SURFACE_VERTEX)
+        require_once(source, SURFACE_VERTEX)
     return source
 
 
@@ -633,8 +755,10 @@ def validate_revelation(pack):
         require_once(read('program/CombineLighting.frag'), DISPLAY_COLOR)
         for path in LENS_FILES[:2]:
             require_once(read(path), DISPLAY_VERTEX)
-        require_once(read('program/post/TemporalAA.frag'), DOOR_HISTORY, 'omiyaDoorLightChanged(end)')
-        require_once(read('program/diffuse/Accumulate.frag'), DOOR_HISTORY, 'omiyaDoorLightChanged(worldPos)')
+        door_uniform, door_function = DOOR_HISTORY.split('\n', 1)
+        for path, point in [('program/post/TemporalAA.frag', 'end'), ('program/diffuse/Accumulate.frag', 'worldPos')]:
+            require_once(read(path), door_uniform, door_function, f'omiyaDoorLightChanged({point})',
+                         'uniform int omiyaSeatView;', 'bool omiyaMovingDesk(', 'bool desk = omiyaMovingDesk(')
         require_once(read('program/CombineLighting.frag'), SUN_DOOR, 'uniform int omiyaSunDoorCount;')
         require_once(read('shaders.properties'), 'image.omiyaReceiverImg = omiyaReceiverTex ',
                      'customTexture.omiyaWindowsTex = texture/omiya_windows.bin ')
@@ -708,6 +832,7 @@ def patch_pbr_shadow(src, dest, pbrfix=True):
                                            'imageLoad(omiyaReceiverImg,refractedTexel)')
                 source = change_if_present(source, OLD_RECEIVE, RECEIVE)
                 source = change_if_present(source, PREVIOUS_RECEIVE, RECEIVE)
+                source = change_if_present(source, PRE_PROJECTION_RECEIVE, RECEIVE)
                 if RECEIVE not in source:
                     start = source.index('float opaqueDepth = loadDepth1(refractedTexel);')
                     end = source.index('omiyaOutput = vec4(',start)
@@ -768,6 +893,8 @@ def patch_pbr_shadow(src, dest, pbrfix=True):
                 if 'customTexture.omiyaWindowsTex' not in source:
                     source += additions
                 data = source.encode('utf8')
+            if entry.filename in (ROOT + name for name in SURFACE_FRAGMENTS):
+                data = patch_surface_fragment(data.decode().replace('\r\n', '\n')).encode()
             if entry.filename in (ROOT + name for name in LENS_FILES):
                 data = patch_lens_source(entry.filename[len(ROOT):], data.decode().replace('\r\n', '\n')).encode()
             out.writestr(entry, world_lighting_option(entry.filename,data))
@@ -906,6 +1033,10 @@ bool omiyaReject(mat4 curr,mat4 prev,vec3 eye,vec3 end) {
                 path = root + name
                 source = additional[path].decode() if path in additional else read(path)
                 additional[path] = patch_lens_source(name, source).encode()
+            for name in SURFACE_FRAGMENTS:
+                path = root + name
+                source = additional[path].decode() if path in additional else read(path)
+                additional[path] = patch_surface_fragment(source).encode()
             variance = root+'program/diffuse/VarianceEstimate.comp'
             additional[variance] = replace_native_light(read(variance),True).encode()
             eawf = root+'program/diffuse/EAWF.comp'
