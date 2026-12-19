@@ -95,7 +95,9 @@ abstract class VehicleDoorParent extends net.minecraft.world.level.block.entity.
         return omiya$resolve(false);
     }
 
-    @Unique private PlacedDoors omiya$resolve(boolean cableQuery) {
+    // Section workers and client ticks can resolve the same parent. Publish the door
+    // and restore its pending motion together before the client indexes it.
+    @Unique private synchronized PlacedDoors omiya$resolve(boolean cableQuery) {
         var owner=(SkinnableBlockEntity)(Object)this;
         var level=owner.getLevel();
         if (omiya$checked || level==null || !owner.isParent() || owner.getSkin().isEmpty()) return omiya$vehicle;
@@ -137,7 +139,7 @@ abstract class VehicleDoorParent extends net.minecraft.world.level.block.entity.
         return omiya$vehicle;
     }
 
-    public void omiya$refreshDoors() {
+    public synchronized void omiya$refreshDoors() {
         omiya$unindex();
         var owner=(SkinnableBlockEntity)(Object)this;
         if(omiya$vehicle!=null && owner.getLevel()!=null) {
@@ -150,7 +152,7 @@ abstract class VehicleDoorParent extends net.minecraft.world.level.block.entity.
         omiya$legacyRead=false;
     }
 
-    public void doorConfigurationSaved(moe.plushie.armourers_workshop.core.skin.Skin skin) {
+    public synchronized void doorConfigurationSaved(moe.plushie.armourers_workshop.core.skin.Skin skin) {
         var previous = omiya$vehicle;
         omiya$refreshDoors();
         var owner = (SkinnableBlockEntity)(Object)this;
@@ -164,7 +166,7 @@ abstract class VehicleDoorParent extends net.minecraft.world.level.block.entity.
         if (previous != null) previous.withdrawRemovedOutputs(omiya$vehicle);
     }
 
-    public void omiya$receiveMotion(long tick, CompoundTag motion) {
+    public synchronized void omiya$receiveMotion(long tick, CompoundTag motion) {
         var level=getLevel();
         if(level==null || !level.isClientSide) return;
         var owner=(SkinnableBlockEntity)(Object)this;
@@ -200,7 +202,7 @@ abstract class VehicleDoorParent extends net.minecraft.world.level.block.entity.
     }
 
     @Inject(method="abi$readAdditionalData",at=@At("RETURN"))
-    private void omiya$read(IDataSerializer serializer, CallbackInfo ci) {
+    private synchronized void omiya$read(IDataSerializer serializer, CallbackInfo ci) {
         if (omiya$mountsIndexed) omiya$unindex();
         omiya$mounts=serializer.read(omiya$mountsKey);
         omiya$bindingAttempts=0;

@@ -8,6 +8,7 @@ import moe.plushie.armourers_workshop.core.math.OpenVector3f;
 import moe.plushie.armourers_workshop.core.skin.texture.SkinPaintTypes;
 import moe.plushie.armourers_workshop.core.skin.texture.SkinTextureData;
 import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
@@ -52,9 +53,24 @@ public final class VehicleDoorShadows {
     }
 
     public static void loaded(PlacedDoors vehicle) {
-        var level = vehicle.owner.getLevel();
+        var client = Minecraft.getInstance();
+        var owner = vehicle.owner;
+        var level = owner.getLevel();
+        // Section compilation can resolve a door on a worker. Always enqueue, even during a
+        // client pick or shadow pass: both iterate the indexes that registration updates.
+        client.tell(() -> {
+            if (level == null || level != client.level || owner.getLevel() != level || owner.isRemoved()) return;
+            var pos = owner.getBlockPos();
+            if (level.getBlockEntity(pos) != owner || !(owner instanceof PlacedDoors.Holder holder)
+                    || holder.omiya$doors() != vehicle) return;
+            register(level, pos, vehicle);
+        });
+    }
+
+    private static void register(Level level, BlockPos pos, PlacedDoors vehicle) {
         var entry = worlds.computeIfAbsent(level, k -> new HashMap<>())
-                .computeIfAbsent(vehicle.owner.getBlockPos(), k -> new Entry());
+                .computeIfAbsent(pos, k -> new Entry());
+        if (entry.vehicle == vehicle) return;
         if (entry.vehicle!=null) VehicleDoorTargets.remove(entry.vehicle);
         VehicleDoorTargets.add(vehicle);
         if (entry.vehicle != null && entry.vehicle.model != vehicle.model) entry.release();
@@ -158,8 +174,8 @@ public final class VehicleDoorShadows {
             if (owner.isRemoved() || !(owner instanceof PlacedDoors.Holder holder) || holder.omiya$doors() != vehicle) {
                 entry.release();
                 VehicleDoorTargets.remove(vehicle);
-                // A concurrent replacement at this position was registered by omiya$doors().
-                return entry.vehicle == vehicle;
+                // A replacement resolved above will register after this iteration.
+                return true;
             }
             if (vehicle.model.doors.isEmpty()) return false;
             var future = meshes.computeIfAbsent(vehicle.model, model -> CompletableFuture

@@ -2,7 +2,7 @@ plugins {
     id "com.crystaelix.loom" version "1.13-SNAPSHOT"
 }
 group = "jp.omiyalab"
-version = "0.3.41-link.22-tps2"
+version = "0.3.41-link.22-tps3"
 base.archivesName = "omiya-train-lighting"
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 loom { silentMojangMappingsLicense() }

@@ -367,9 +367,9 @@ public final class PlacedDoors {
         return vehicle != null && (block == parent || vehicle.sharedCell(pos)) ? vehicle : null;
     }
 
-    Set<BlockPos> interactionCells() {
-        if (!model.hasSeats()) return modelCells.keySet();
+    synchronized Set<BlockPos> interactionCells() {
         var cells = new HashSet<>(modelCells.keySet());
+        if (!model.hasSeats()) return cells;
         occupiedCells.forEach((position,cell) -> { if (model.seatCell(cell)) cells.add(position); });
         return cells;
     }
