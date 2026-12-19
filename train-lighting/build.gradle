@@ -2,7 +2,7 @@ plugins {
     id "com.crystaelix.loom" version "1.13-SNAPSHOT"
 }
 group = "jp.omiyalab"
-version = "0.3.41-link.22-tps1"
+version = "0.3.41-link.22-tps2"
 base.archivesName = "omiya-train-lighting"
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 loom { silentMojangMappingsLicense() }
@@ -34,6 +34,7 @@ def workshopBase = providers.gradleProperty('workshopJar').map { file(it) }.orEl
         file('../grok-version/deliverables/astrabeta11/mods/armourersworkshop-forge-1.21.1-3.4.0-astrabeta11.jar'))
 def workshopPatch = tasks.register('compileWorkshopPatch', JavaCompile) {
     dependsOn companion
+    source('src/workshop/java/moe/plushie/armourers_workshop/core/data/DataTransformer.java')
     source('../grok-version/versions/library/common/src/main/java/moe/plushie/armourers_workshop/compat/client/renderer/AbstractRenderPipeline.java')
     source(fileTree('../grok-version/common/src/main/java') {
         include '**/client/shader/ShaderPreprocessor.java', '**/client/bake/BakedGeometryFace.java', '**/client/texture/SmartTexture.java', '**/client/texture/TextureAlphaMask.java'
